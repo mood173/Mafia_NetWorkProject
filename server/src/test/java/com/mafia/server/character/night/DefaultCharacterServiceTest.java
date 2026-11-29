@@ -1,6 +1,7 @@
 package com.mafia.server.character.night;
 
 import com.mafia.common.model.RoleName;
+import com.mafia.common.protocol.RejectCode;
 import com.mafia.server.character.*;
 import com.mafia.server.character.role.RoleCatalog;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,17 +83,18 @@ final class DefaultCharacterServiceTest {
         assertTrue(submit("maf", ActionType.ATTACK, "c1").accepted());
         SubmitResult again = submit("maf", ActionType.ATTACK, "c2");
         assertFalse(again.accepted(), "한 번 확정: 같은 밤에 다시 제출 불가");
+        assertEquals(RejectCode.ALREADY_DONE, again.code());
         assertTrue(again.reason().contains("이미"), again.reason());
         assertEquals(List.of("c1"), service.endNight().deaths());
     }
 
     @Test
     void invalidSubmissionsAreRejectedWithReason() {
-        assertFalse(submit("c1", ActionType.ATTACK, "c2").accepted(), "시민은 밤 능력 없음");
-        assertFalse(submit("doc", ActionType.ATTACK, "c2").accepted(), "직업에 없는 행동");
-        assertFalse(submit("maf", ActionType.ATTACK, "maf").accepted(), "마피아는 마피아 팀 공격 불가");
-        assertFalse(submit("pol", ActionType.CHECK, "pol").accepted(), "경찰은 자기 조사 불가");
-        assertFalse(submit("maf", ActionType.ATTACK, "nobody").accepted(), "판에 없는 대상");
+        assertEquals(RejectCode.NOT_ALLOWED_NOW, submit("c1", ActionType.ATTACK, "c2").code(), "시민은 밤 능력 없음");
+        assertEquals(RejectCode.NOT_ALLOWED_NOW, submit("doc", ActionType.ATTACK, "c2").code(), "직업에 없는 행동");
+        assertEquals(RejectCode.INVALID_TARGET, submit("maf", ActionType.ATTACK, "maf").code(), "마피아는 마피아 팀 공격 불가");
+        assertEquals(RejectCode.INVALID_TARGET, submit("pol", ActionType.CHECK, "pol").code(), "경찰은 자기 조사 불가");
+        assertEquals(RejectCode.INVALID_TARGET, submit("maf", ActionType.ATTACK, "nobody").code(), "판에 없는 대상");
         assertTrue(submit("maf", ActionType.ATTACK, "c1").accepted(), "거절된 시도는 1회에 포함되지 않음");
     }
 
@@ -101,14 +103,20 @@ final class DefaultCharacterServiceTest {
         alive.remove("c1");
         alive.remove("doc");
         service.beginNight(alive, roles, () -> { });
-        assertFalse(submit("maf", ActionType.ATTACK, "c1").accepted(), "죽은 대상");
-        assertFalse(submit("doc", ActionType.HEAL, "c2").accepted(), "죽은 의사");
+        SubmitResult deadTarget = submit("maf", ActionType.ATTACK, "c1");
+        assertFalse(deadTarget.accepted(), "죽은 대상");
+        assertEquals(RejectCode.INVALID_TARGET, deadTarget.code());
+        SubmitResult deadActor = submit("doc", ActionType.HEAL, "c2");
+        assertFalse(deadActor.accepted(), "죽은 의사");
+        assertEquals(RejectCode.NOT_ALLOWED_NOW, deadActor.code());
     }
 
     @Test
     void submissionsAfterNightClosedAreRejected() {
         service.endNight();
-        assertFalse(submit("maf", ActionType.ATTACK, "c1").accepted());
+        SubmitResult closed = submit("maf", ActionType.ATTACK, "c1");
+        assertFalse(closed.accepted());
+        assertEquals(RejectCode.NOT_ALLOWED_NOW, closed.code());
     }
 
     @Test
