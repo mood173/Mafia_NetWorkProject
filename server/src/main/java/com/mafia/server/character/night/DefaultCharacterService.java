@@ -1,6 +1,7 @@
 package com.mafia.server.character.night;
 
 import com.mafia.common.model.Team;
+import com.mafia.common.protocol.RejectCode;
 import com.mafia.server.character.*;
 
 import java.util.*;
@@ -36,14 +37,14 @@ public final class DefaultCharacterService implements CharacterService {
 
     @Override
     public SubmitResult submit(String actor, NightAction action) {
-        if (!open) return reject("지금은 밤 능력을 쓸 수 없습니다");
+        if (!open) return reject("지금은 밤 능력을 쓸 수 없습니다", RejectCode.NOT_ALLOWED_NOW);
         RoleAbility role = roles.get(actor);
-        if (role == null || !alive.contains(actor)) return reject("살아 있는 참가자만 능력을 쓸 수 있습니다");
+        if (role == null || !alive.contains(actor)) return reject("살아 있는 참가자만 능력을 쓸 수 있습니다", RejectCode.NOT_ALLOWED_NOW);
         if (role.nightAction().isEmpty() || role.nightAction().get() != action.type())
-            return reject("직업에 없는 능력입니다");
-        if (!alive.contains(action.target())) return reject("살아 있는 대상만 고를 수 있습니다");
-        if (!role.canTarget(actor, action.target(), roles)) return reject("그 대상에게는 능력을 쓸 수 없습니다");
-        if (actions.containsKey(actor)) return reject("이미 능력을 사용했습니다");
+            return reject("직업에 없는 능력입니다", RejectCode.NOT_ALLOWED_NOW);
+        if (!alive.contains(action.target())) return reject("살아 있는 대상만 고를 수 있습니다", RejectCode.INVALID_TARGET);
+        if (!role.canTarget(actor, action.target(), roles)) return reject("그 대상에게는 능력을 쓸 수 없습니다", RejectCode.INVALID_TARGET);
+        if (actions.containsKey(actor)) return reject("이미 능력을 사용했습니다", RejectCode.ALREADY_DONE);
         actions.put(actor, action);
         notifyIfAllSubmitted();
         return new SubmitResult(true, "");
@@ -91,7 +92,7 @@ public final class DefaultCharacterService implements CharacterService {
         callback.run();
     }
 
-    private static SubmitResult reject(String reason) {
-        return new SubmitResult(false, reason);
+    private static SubmitResult reject(String reason, RejectCode code) {
+        return new SubmitResult(false, reason, code);
     }
 }
