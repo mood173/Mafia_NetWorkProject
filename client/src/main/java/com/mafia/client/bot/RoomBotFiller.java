@@ -28,11 +28,12 @@ public final class RoomBotFiller {
     public static List<BotClient> fill(String host, int port, int roomId, String code, Collection<String> members)
             throws IOException {
         Set<String> taken = Set.copyOf(members);
+        BotSpeakScheduler speakScheduler = new BotSpeakScheduler();
         List<BotClient> bots = new ArrayList<>();
         try {
             for (int number = 1; taken.size() + bots.size() < ROOM_CAPACITY; number++) {
                 if (taken.contains(roomId + "-" + number)) continue;
-                BotClient bot = new BotClient(roomId, number, code);
+                BotClient bot = new BotClient(roomId, number, code, speakScheduler);
                 bots.add(bot);
                 bot.connect(host, port);
             }

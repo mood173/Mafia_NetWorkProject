@@ -18,10 +18,11 @@ public final class BotRunner {
     /** 봇 count개를 접속시킨다. 이름은 방번호-1 … 방번호-count. */
     public static List<BotClient> start(String host, int port, int roomId, int count) throws IOException {
         if (count < 1 || count > MAX_COUNT) throw new IllegalArgumentException("봇 수는 1~" + MAX_COUNT + "입니다");
+        BotSpeakScheduler speakScheduler = new BotSpeakScheduler();
         List<BotClient> bots = new ArrayList<>();
         try {
             for (int i = 1; i <= count; i++) {
-                BotClient bot = new BotClient(roomId, i);
+                BotClient bot = new BotClient(roomId, i, "", speakScheduler);
                 bots.add(bot);
                 bot.connect(host, port);
             }
