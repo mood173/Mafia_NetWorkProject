@@ -24,7 +24,7 @@ import java.util.stream.Collectors;
  */
 public final class GameSession implements GameEventHandler {
     private enum CompletionReason {
-        DEADLINE, ALL_NIGHT_ACTIONS_SUBMITTED, ALL_VOTES_CAST
+        DEADLINE, ALL_NIGHT_ACTIONS_SUBMITTED, ALL_VOTES_CAST, SKIPPED
     }
 
     private final RoomChannel channel;
@@ -90,6 +90,20 @@ public final class GameSession implements GameEventHandler {
         }
         if (message.type() == MessageType.VOTE) submitVote(actor, message.field(0));
         else submitNightAction(actor, message);
+    }
+
+    /**
+     * 시연 모드의 "다음 단계로". 시간 만료와 같은 길(completePhase)로 지금 단계를 끝낸다.
+     * 그래서 밤 결과·투표 집계·승패 판정·사건이 평소와 똑같이 돌고, 늦게 울리는 타이머는 단계 번호로 버려진다.
+     */
+    @Override
+    public synchronized void skipPhase(String requester) {
+        if (!started || phase == Phase.WAITING || phase == Phase.GAME_END) {
+            reject(requester, MessageType.SKIP_PHASE, RejectCode.NOT_ALLOWED_NOW, "넘길 단계가 없습니다");
+            return;
+        }
+        channel.broadcast(Message.of(MessageType.SYSTEM_CHAT, "[SYSTEM]: 방장이 단계를 넘겼습니다 (시연 모드)"));
+        completePhase(phaseRevision, CompletionReason.SKIPPED);
     }
 
     private void submitNightAction(String actor, Message message) {
@@ -216,6 +230,7 @@ public final class GameSession implements GameEventHandler {
             case DEADLINE -> phase != Phase.WAITING && phase != Phase.GAME_END;
             case ALL_NIGHT_ACTIONS_SUBMITTED -> phase == Phase.NIGHT;
             case ALL_VOTES_CAST -> phase == Phase.VOTE;
+            case SKIPPED -> phase != Phase.WAITING && phase != Phase.GAME_END;
         };
     }
 

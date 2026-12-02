@@ -12,7 +12,7 @@ import com.mafia.server.net.Session;
 public final class PersonalChecks {
     static int checks;
     static void check(boolean ok,String label){checks++;if(!ok)throw new AssertionError(label);}
-    public static void main(String[] args){flow(); room(); night(); voting(); disconnect(); factory(); events(); roomEvents(); targetLeft(); System.out.println("PASS personal checks: "+checks);}
+    public static void main(String[] args){flow(); room(); night(); voting(); disconnect(); factory(); events(); roomEvents(); targetLeft(); skipPhase(); System.out.println("PASS personal checks: "+checks);}
 
     static void flow() {
         StreamManager f = new StreamManager();
@@ -214,6 +214,23 @@ public final class PersonalChecks {
         return codes;
     }
     /** 방 안의 한 사람. 받은 메시지를 모아 둔다. */
+    /** 15주차(시연용): 방장의 "다음 단계로"는 --demo에서만, 방장만, 시간 만료와 같은 길로 단계를 끝낸다. */
+    static void skipPhase(){
+        Fixture f=fixture();
+        f.game.skipPhase("A");check(rejections(f,"A").stream().anyMatch(r->r.isAbout(MessageType.SKIP_PHASE)),"skip before start rejected");
+        f.game.start();f.game.skipPhase("A");check(f.game.phase()==Phase.DAY_RESULT,"skip ends night like a deadline");
+        check(!f.game.alive().contains("D"),"skipped night still applies night result");
+        f.clock.jobs.get(0).run();check(f.game.phase()==Phase.DAY_RESULT,"night timer after skip ignored");
+        f.game.skipPhase("A");check(f.game.phase()==Phase.DAY_TALK,"skip day result");
+        f.game.skipPhase("A");check(f.game.phase()==Phase.VOTE,"skip talk");
+        Member host=new Member("A"),guest=new Member("B");
+        new SkipPhaseHandler(false,n->true,n->f.game).handle(host,Message.of(MessageType.SKIP_PHASE));
+        check(f.game.phase()==Phase.VOTE&&Rejection.from(host.last(MessageType.ERROR)).isAbout(MessageType.SKIP_PHASE),"skip refused without --demo");
+        new SkipPhaseHandler(true,n->n.equals("A"),n->f.game).handle(guest,Message.of(MessageType.SKIP_PHASE));
+        check(f.game.phase()==Phase.VOTE&&guest.count(MessageType.ERROR)==1,"skip refused for non-host");
+        new SkipPhaseHandler(true,n->n.equals("A"),n->f.game).handle(host,Message.of(MessageType.SKIP_PHASE));
+        check(f.game.phase()==Phase.NIGHT||f.game.phase()==Phase.GAME_END,"host skip in demo ends vote");
+    }
     static final class Member implements Session {
         final String name;final List<Message> got=new ArrayList<>();
         Member(String name){this.name=name;}
