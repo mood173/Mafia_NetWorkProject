@@ -9,6 +9,7 @@ import com.mafia.server.engine.MessageRouter;
 import com.mafia.server.engine.WiringCheck;
 import com.mafia.server.game.GameMessageHandler;
 import com.mafia.server.game.GameSessionFactory;
+import com.mafia.server.game.SkipPhaseHandler;
 import com.mafia.server.game.ScheduledPhaseTimer;
 import com.mafia.server.lobby.LobbyHandlers;
 import com.mafia.server.lobby.RoomRegistry;
@@ -30,12 +31,18 @@ public final class ServerMain {
 
     /** 접속 후 처리할 메시지 등록. 테스트도 같은 조립을 쓴다. */
     public static MessageRouter router(SessionRegistry sessions, RoomService rooms) {
+        return router(sessions, rooms, false);
+    }
+
+    /** demo가 참이면(--demo) 방장의 "다음 단계로"(SKIP_PHASE)를 받아 준다. 아니면 거절한다. */
+    public static MessageRouter router(SessionRegistry sessions, RoomService rooms, boolean demo) {
         MessageRouter router = new MessageRouter();
         router.register(MessageType.LOGIN, new LoginHandler(sessions));
         LobbyHandlers.register(router, rooms);
         // 밤 능력 3종과 투표는 그 사람이 속한 방의 GameSession으로 넘긴다 (단계·생존·직업 검사는 판이 한다).
         GameMessageHandler game = new GameMessageHandler(rooms::gameOf);
         for (MessageType command : MessageType.gameCommands()) router.register(command, game);
+        router.register(MessageType.SKIP_PHASE, new SkipPhaseHandler(demo, rooms::isHost, rooms::gameOf));
         return router;
     }
 
@@ -57,7 +64,7 @@ public final class ServerMain {
                     DefaultCharacterService::new, new ScheduledPhaseTimer(scheduler), new Random());
             RoomService rooms = new RoomService(config, games, new RoomRegistry(new Random()));
             SessionRegistry sessions = new SessionRegistry();
-            MessageRouter router = router(sessions, rooms);
+            MessageRouter router = router(sessions, rooms, options.demo());
 
             // 클라이언트가 보내는 메시지가 하나라도 처리되지 않으면 시작하지 않는다.
             WiringCheck.orFail(router, config);
