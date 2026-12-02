@@ -8,4 +8,6 @@ public interface GameEventHandler {
     void start();
     void onPlayerMessage(String playerName, Message message);
     void onPlayerLeft(String playerName);
+    /** 시연 모드에서 방장이 지금 단계를 바로 끝낸다(촬영·테스트용). 권한 검사는 SkipPhaseHandler가 한다. */
+    void skipPhase(String requester);
 }

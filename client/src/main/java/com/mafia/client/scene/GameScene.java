@@ -19,13 +19,20 @@ public final class GameScene implements Scene {
     private final PhaseBanner banner;private final VotePanel votes;
     private final AbilityView abilities;private final ChatView chat;
     private final JTextArea notice=new JTextArea(4,30);
+    // 시연 모드(--demo)에서 방장에게만 보이는 "다음 단계로" 버튼. 촬영·테스트용이며 서버도 --demo일 때만 받는다.
+    private final boolean demo;private final JButton skip=new JButton("다음 단계로 (시연)");
     public GameScene(ClientState state,Connection connection,PhaseBanner banner,VotePanel votes,AbilityView abilities,ChatView chat){
-        this.state=state;this.banner=banner;this.votes=votes;this.abilities=abilities;this.chat=chat;
-        panel.add(banner,BorderLayout.NORTH);panel.add(new JScrollPane(new JList<>(alive)),BorderLayout.WEST);
+        this(state,connection,banner,votes,abilities,chat,false);
+    }
+    public GameScene(ClientState state,Connection connection,PhaseBanner banner,VotePanel votes,AbilityView abilities,ChatView chat,boolean demo){
+        this.state=state;this.demo=demo;this.banner=banner;this.votes=votes;this.abilities=abilities;this.chat=chat;
+        // 위: 단계 표시줄, 오른쪽 끝에 시연용 "다음 단계로" 버튼 (아래 줄은 버튼이 많아 넘치면 잘린다).
+        JPanel top=new JPanel(new BorderLayout(10,0));top.add(banner);top.add(skip,BorderLayout.EAST);panel.add(top,BorderLayout.NORTH);panel.add(new JScrollPane(new JList<>(alive)),BorderLayout.WEST);
         // 가운데는 게임 기록(서버 안내)과 채팅을 반반으로 나눈다. 게임 기록을 먼저 넣는다.
         JPanel center=new JPanel(new GridLayout(1,2,10,0));notice.setEditable(false);notice.setLineWrap(true);notice.setWrapStyleWord(true);
         center.add(titled("게임 기록",new JScrollPane(notice)));center.add(titled("채팅",chat.view()));panel.add(center);
         JPanel bottom=new JPanel();bottom.add(abilities.view());bottom.add(votes);JButton leave=new JButton("게임 나가기");bottom.add(leave);
+        skip.setVisible(false);skip.addActionListener(e->connection.send(Message.of(MessageType.SKIP_PHASE)));
         leave.addActionListener(e->connection.send(Message.of(MessageType.LEAVE_ROOM)));panel.add(bottom,BorderLayout.SOUTH);
     }
     /** 제목을 단 칸. 안쪽 부품은 가운데를 가득 채운다. */
@@ -45,6 +52,8 @@ public final class GameScene implements Scene {
             for(String name:state.alive()) alive.addElement(name+" [생존]");
         }
         votes.render();abilities.render();chat.render(state);
+        Phase now=state.phase();
+        skip.setVisible(demo&&state.myName().equals(state.host())&&now!=Phase.WAITING&&now!=Phase.GAME_END);
     }
     public void onMessage(Message m){
         render();chat.accept(m);
