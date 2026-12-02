@@ -30,3 +30,7 @@ out/
 .idea/
 *.iml
 !gradle/wrapper/gradle-wrapper.jar
+
+# Local environment variables (API keys)
+.env
+.env.local
