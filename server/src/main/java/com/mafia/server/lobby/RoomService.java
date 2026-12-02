@@ -128,6 +128,11 @@ public final class RoomService {
         return registry.of(player).map(Room::game).orElse(null);
     }
 
+    /** 이 참가자가 지금 방의 방장인가. 시연용 "다음 단계로" 권한 검사에 쓴다. */
+    public synchronized boolean isHost(String player) {
+        return registry.of(player).map(room -> room.host().equals(player)).orElse(false);
+    }
+
     private Room roomOf(Session player) {
         return registry.of(player.name()).orElseThrow(() -> new IllegalArgumentException("방에 먼저 입장하세요"));
     }
