@@ -42,6 +42,10 @@ final class ChatPanelTest {
         });
     }
 
+    @Test void quotesOriginalWithoutNestingEarlierReplies() {
+        assertEquals("@경탁 「그렇구나」 내 생각은 달라",ChatPanel.reply("경탁","@고경탁 「이전 글」 그렇구나","내 생각은 달라"));
+    }
+
     private static JTextField findInput(Container root) {
         for (Component c : root.getComponents()) {
             if (c instanceof JTextField field) return field;

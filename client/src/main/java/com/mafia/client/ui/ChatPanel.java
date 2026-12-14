@@ -32,7 +32,14 @@ public final class ChatPanel extends JPanel implements com.mafia.client.ui.ChatV
                 if (at < 0 || !input.isEnabled()) return;
                 Object name = log.getStyledDocument().getCharacterElement(at).getAttributes().getAttribute("sender");
                 if (name != null && !name.equals("???") && !name.toString().startsWith("[관전]")) {
-                    input.setText("@"+name+" "+input.getText());
+                    var doc=log.getStyledDocument();
+                    var paragraph=doc.getParagraphElement(at);
+                    try {
+                        int start=paragraph.getStartOffset();
+                        String line=doc.getText(start,Math.min(doc.getLength(),paragraph.getEndOffset())-start);
+                        String body=line.substring(Math.min(line.length(),name.toString().length()+2)).strip();
+                        input.setText(reply(name.toString(),body,input.getText()));
+                    } catch (BadLocationException ignored) { return; }
                     input.requestFocusInWindow();
                 }
             }
@@ -79,7 +86,7 @@ public final class ChatPanel extends JPanel implements com.mafia.client.ui.ChatV
         });
         java.awt.event.ActionListener submit = e -> {
             String text = input.getText();
-            if (text.isBlank()) return;
+            if (text.isBlank() || text.matches("^@[^ ]+ 「[^」]*」 *$")) return;
             if (text.length() > com.mafia.common.model.RoomRules.MAX_CHAT_LENGTH) {
                 append("채팅은 500자까지 입력할 수 있습니다.\n",Color.RED,null,false);
                 return;
@@ -89,6 +96,13 @@ public final class ChatPanel extends JPanel implements com.mafia.client.ui.ChatV
         };
         send.addActionListener(submit);input.addActionListener(submit); // 입력창에서 Enter를 눌러도 전송
     }
+    static String reply(String name,String body,String draft) {
+        String original=body.replaceFirst("^@[^ ]+ 「[^」]*」 *","").replace('」','』').replace('「','『');
+        if (original.codePointCount(0,original.length())>52)
+            original=original.substring(0,original.offsetByCodePoints(0,52))+"…";
+        return "@"+name+" 「"+original+"」 "+draft.replaceFirst("^@[^ ]+ 「[^」]*」 *","");
+    }
+
     private void complete(String text,int from,int to) {
         input.select(from,to);
         input.replaceSelection(text);
@@ -118,8 +132,13 @@ public final class ChatPanel extends JPanel implements com.mafia.client.ui.ChatV
         boolean mention=!me.isEmpty() && Pattern.compile("@"+Pattern.quote(me)+"(?=$|[^\\p{L}\\p{N}_-])").matcher(body).find();
         Color ink=Color.getHSBColor(Math.floorMod(name.hashCode(),360)/360f,.78f,.56f);
         append(name+": ",ink,name,false);
+        var quote=Pattern.compile("^@[^ ]+ 「[^」]*」 *").matcher(body);
+        if (quote.find()) {
+            append(quote.group(),new Color(82,104,135),name,mention);
+            body=body.substring(quote.end());
+        }
         append(body+"\n",Color.DARK_GRAY,name,mention);
-        typing.setText(" ");
+        if (talking) typing.setText(" ");
     }
 
     public void reset(){log.setText("");input.setText("");typing.setText(" ");clearTyping.stop();}
@@ -129,7 +148,13 @@ public final class ChatPanel extends JPanel implements com.mafia.client.ui.ChatV
         boolean active=state.amAlive() && (state.phase()==Phase.DAY_TALK || state.phase()==Phase.VOTE
                 || state.phase()==Phase.DEFENSE && state.myName().equals(state.nominee()));
         talking=active && state.phase()==Phase.DAY_TALK;
-        if(!talking) typing.setText(ghost?"관전자에게만 전송됩니다":" ");
+        if(!talking) clearTyping.stop();
+        if(!talking) typing.setText(ghost ? "관전자에게만 전송됩니다" : switch(state.phase()) {
+            case DEFENSE -> active ? "지금 최후변론을 입력하세요" : state.nominee()+" 님의 최후변론을 듣는 중입니다";
+            case VERDICT -> state.myName().equals(state.nominee()) ? "후보는 투표할 수 없습니다"
+                    : state.amAlive() ? state.nominee()+" 처형 여부를 아래에서 선택하세요" : "찬반 투표 진행 중";
+            default -> " ";
+        });
         input.setEnabled(active || ghost);
         send.setEnabled(active || ghost);
     }
