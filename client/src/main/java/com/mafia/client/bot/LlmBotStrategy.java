@@ -67,7 +67,7 @@ final class LlmBotStrategy {
         long timeoutMs = Math.min(remainingMs - 800, snapshot.isStorm() ? STORM_TIMEOUT_MS : NORMAL_TIMEOUT_MS);
         Optional<String> raw = llm.generate(prompt, timeoutMs);
         if (raw.isPresent()) {
-            Optional<String> validated = BotHarness.validateTarget(raw.get(), validTargets);
+            Optional<String> validated = BotHarness.validateTarget(raw.get(), validTargets, snapshot.roster());
             if (validated.isPresent()) {
                 return Optional.of(Message.of(type, validated.get()));
             }

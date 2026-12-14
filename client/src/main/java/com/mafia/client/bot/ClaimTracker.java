@@ -12,19 +12,40 @@ final class ClaimTracker {
     private final Deque<String> log = new ArrayDeque<>();
     private final Map<Integer,String> ownReports = new TreeMap<>();
 
-    static boolean mentions(String text, String name) {
-        if (name.isBlank()) return false;
-        if (name.matches("[0-9]+-[0-9]+")) {
-            String number = name.substring(name.indexOf('-') + 1);
-            if (Pattern.compile("(?<![0-9-])" + number + "번(?!째)").matcher(text).find()) return true;
+    private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}_-]+");
+    private static final Pattern SUFFIX = Pattern.compile(
+            "(?:님|씨|이)?(?:은|는|이|가|을|를|의|도|만|랑|과|와|아|야|한테|에게|한테서|에게서|으로|로|"
+            + "부터|까지|처럼|보다|말고|하고|보고|이라도|라도|인데|이야|인가|이지|맞지|입니다|이다|라고|이라고|네)?(?:도|는|만)?");
+
+    // 한 단어 안에서만 긴 이름을 우선한다. 서로 다른 단어의 이름은 발언 순서대로 보존한다.
+    static List<String> references(String text, Collection<String> roster) {
+        List<String> result = new ArrayList<>();
+        var words = WORD.matcher(text);
+        while (words.find()) {
+            String word = words.group();
+            String best = "";
+            for (String name : roster) {
+                if (name.length() > best.length() && word.startsWith(name)) best = name;
+            }
+            if (!best.isEmpty() && SUFFIX.matcher(word.substring(best.length())).matches()) {
+                result.add(best);
+            } else if (word.matches("[0-9]+번.*") && SUFFIX.matcher(word.substring(word.indexOf('번') + 1)).matches()) {
+                String number = word.substring(0, word.indexOf('번'));
+                for (String name : roster) {
+                    if (name.matches("[0-9]+-" + number)) result.add(name);
+                }
+            }
         }
-        return Pattern.compile("(?<![\\p{L}\\p{N}_-])" + Pattern.quote(name)
-                + "(?![a-zA-Z0-9_-])").matcher(text).find();
+        return result;
+    }
+
+    static boolean mentions(String text, String name) {
+        return !references(text, List.of(name)).isEmpty();
     }
 
     static String mentioned(String text, Collection<String> names) {
-        return names.stream().filter(n -> mentions(text, n))
-                .max(Comparator.comparingInt(String::length)).orElse("");
+        List<String> refs = references(text, names);
+        return !refs.isEmpty() && refs.stream().allMatch(refs.get(0)::equals) ? refs.get(0) : "";
     }
 
     static String roleClaim(String text) {
@@ -47,7 +68,7 @@ final class ClaimTracker {
         log.addLast(line);
     }
 
-    void observe(int day, String sender, String text, List<String> alive, SuspicionTracker opinions) {
+    void observe(int day, String sender, String text, String target, SuspicionTracker opinions) {
         if (sender.equals("???")) return;
         String role = roleClaim(text);
         if (!role.isBlank()) {
@@ -58,8 +79,7 @@ final class ClaimTracker {
             }
             if (!role.equals(old)) remember(day + "일 " + sender + " " + role + " 주장");
         }
-        String target = mentioned(text, alive.stream().filter(n -> !n.equals(sender)).toList());
-        if (target.isEmpty()) return;
+        if (target.isEmpty() || target.equals(sender)) return;
         if (text.matches(".*(찍을게|찍는다|찍겠|한테 투표할|찍을 거|찍자).*"))
             promises.put(day + ":" + sender, target);
         if (roles.containsKey(sender) && text.matches(".*(조사했|조사함|보호했|힐했).*")
