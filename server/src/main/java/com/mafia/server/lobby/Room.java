@@ -59,17 +59,21 @@ public final class Room implements RoomChannel {
         var queue=missed.get(player);
         if (queue==null) { player.send(message); return; }
         switch(message.type()) {
-            case CHAT, SYSTEM_CHAT, POLICE_RESULT, NIGHT_RESULT, VOTE_RESULT, VOTE_CAST -> {
-                if (queue.size()>=48) {
-                    var discard=queue.stream().filter(m -> m.type()==MessageType.CHAT).findFirst();
+            case CHAT, TEAM_CHAT, SYSTEM_CHAT, POLICE_RESULT, NIGHT_RESULT, VOTE_RESULT, VOTE_CAST -> {
+                if (queue.size()>=48) { // 넘치면 채팅(CHAT · TEAM_CHAT)부터 버린다
+                    var discard=queue.stream().filter(Room::isChat).findFirst();
                     if (discard.isPresent()) queue.removeFirstOccurrence(discard.get());
-                    else if (message.type()==MessageType.CHAT) return;
+                    else if (isChat(message)) return;
                     else queue.removeFirst();
                 }
                 queue.addLast(message);
             }
             default -> { } // 단계, 역할, 행동 상태는 GameSession.restore가 최신 값만 보낸다.
         }
+    }
+
+    private static boolean isChat(Message m) {
+        return m.type()==MessageType.CHAT || m.type()==MessageType.TEAM_CHAT;
     }
 
     void replace(Session old, Session replacement) {

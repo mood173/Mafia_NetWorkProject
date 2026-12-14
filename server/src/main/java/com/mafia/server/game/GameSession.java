@@ -540,11 +540,12 @@ public final class GameSession implements GameEventHandler {
     }
 
     /**
-     * 게임 중 채팅 한 줄을 받을 사람에게만 보낸다. 누구에게 갈지는 보낸 사람의 상태와 지금 단계로 서버가 정한다.
+     * 대화방(TEAM_CHAT) 한 줄을 받을 사람에게만 보낸다. 누구에게 갈지는 보낸 사람의 상태와 지금 단계로 서버가 정한다.
      * - 사망자: 어느 단계든 사망자끼리만 (TEAM_CHAT DEAD). 산 사람에게는 가지 않아 정보가 새지 않는다.
+     *   규칙의 «사망자끼리 채팅»이 꺼져 있으면 RoomService.chat이 여기 오기 전에 거절한다.
      * - 살아 있는 마피아의 밤: 살아 있는 마피아끼리만 (TEAM_CHAT MAFIA). 누구를 공격할지 맞추는 데 쓴다.
-     * - 살아 있는 사람의 낮 토론·투표: 방 전체 (그날 사건이 모양을 바꿀 수 있다).
-     * 그 밖에는 거절한다. 보낼 대상 고르기와 보내기를 한 락 안에서 해서, 그 사이 단계·생사가 바뀌지 않는다.
+     * 그 밖에는 거절한다. 낮 토론·투표·변론 채팅은 chatMessage 한 길(판 기록 + 사건)로 간다.
+     * 대화방 줄은 판 기록에 남기지 않는다. 보낼 대상 고르기와 보내기를 한 락 안에서 해서, 그 사이 단계·생사가 바뀌지 않는다.
      */
     public synchronized void relayChat(String name, String text) {
         if (!started || !roles.containsKey(name)) throw new IllegalArgumentException("이 판의 참가자가 아닙니다");
@@ -558,8 +559,7 @@ public final class GameSession implements GameEventHandler {
             for (String member : alive) if (roles.get(member).team() == Team.MAFIA) channel.send(member, line);
             return;
         }
-        if (canChat(name)) { channel.broadcast(events.chat(name, text)); return; }
-        throw new IllegalArgumentException("지금은 채팅할 수 없습니다 (낮 토론·투표 중, 밤에는 마피아끼리만)");
+        throw new IllegalArgumentException("지금은 채팅할 수 없습니다 (밤에는 마피아끼리만)");
     }
 
     /** 게임 중 채팅 한 줄을 방에 전달할 메시지. 채팅을 중계하는 쪽이 canChat을 통과한 뒤 부른다. */
