@@ -32,7 +32,7 @@ public final class ChatPanel extends JPanel implements com.mafia.client.ui.ChatV
                 int at = log.viewToModel2D(e.getPoint());
                 if (at < 0 || !input.isEnabled()) return;
                 Object name = log.getStyledDocument().getCharacterElement(at).getAttributes().getAttribute("sender");
-                if (name != null && !name.equals("???") && !name.toString().startsWith("[관전]")) {
+                if (name != null && !name.equals("???")) {
                     var doc=log.getStyledDocument();
                     var paragraph=doc.getParagraphElement(at);
                     try {
@@ -110,11 +110,16 @@ public final class ChatPanel extends JPanel implements com.mafia.client.ui.ChatV
         input.replaceSelection(text);
     }
 
+    /** 나를 부른 줄의 바탕. 흰 글자(Theme.TEXT)가 읽히는 어두운 금색. */
+    static final Color MENTION_BG=new Color(0x4A3F1E);
+    /** 이름 색: 이름마다 색상은 다르게, 어두운 바탕에서 읽히도록 밝게. */
+    static Color nameColor(String name){return Color.getHSBColor(Math.floorMod(name.hashCode(),360)/360f,.55f,.95f);}
+
     private void append(String text, Color color, String sender, boolean highlight) {
         var style = new SimpleAttributeSet();
         StyleConstants.setForeground(style,color);
         if (sender!=null) style.addAttribute("sender",sender);
-        if (highlight) StyleConstants.setBackground(style,new Color(255,238,161));
+        if (highlight) StyleConstants.setBackground(style,MENTION_BG); // 나를 부른 줄: 어두운 금색 바탕
         var doc = log.getStyledDocument();
         try {
             doc.insertString(doc.getLength(), text, style);
@@ -129,21 +134,21 @@ public final class ChatPanel extends JPanel implements com.mafia.client.ui.ChatV
             clearTyping.restart();
         }
         if (m.type()==MessageType.TEAM_CHAT) {
-            append("["+("MAFIA".equals(m.field(0))?"마피아":"사망자")+"] "+m.field(1)+": "+m.field(2)+"\n",Theme.SUB,null,false);
+            boolean mafia="MAFIA".equals(m.field(0)); // 이름표 색과 같게: 마피아 = 붉은색, 사망자 = 회색
+            append("["+(mafia?"마피아":"사망자")+"] "+m.field(1)+": "+m.field(2)+"\n",mafia?Theme.DEATH:Theme.SUB,null,false);
             return;
         }
         if (m.type()!=MessageType.CHAT) return;
         String name=m.field(0), body=m.field(1);
         String me=roster==null?"":roster.myName();
         boolean mention=!me.isEmpty() && Pattern.compile("@"+Pattern.quote(me)+"(?=$|[^\\p{L}\\p{N}_-])").matcher(body).find();
-        Color ink=Color.getHSBColor(Math.floorMod(name.hashCode(),360)/360f,.78f,.56f);
-        append(name+": ",ink,name,false);
+        append(name+": ",nameColor(name),name,false);
         var quote=Pattern.compile("^@[^ ]+ 「[^」]*」 *").matcher(body);
         if (quote.find()) {
-            append(quote.group(),new Color(82,104,135),name,mention);
+            append(quote.group(),Theme.SUB,name,mention);
             body=body.substring(quote.end());
         }
-        append(body+"\n",Color.DARK_GRAY,name,mention);
+        append(body+"\n",Theme.TEXT,name,mention);
         if (talking) typing.setText(" ");
     }
 
@@ -155,7 +160,7 @@ public final class ChatPanel extends JPanel implements com.mafia.client.ui.ChatV
         boolean everyone=state.amAlive() && (p==Phase.DAY_TALK || p==Phase.VOTE
                 || p==Phase.DEFENSE && state.myName().equals(state.nominee()));
         String room;
-        if(inGame&&!state.amAlive()) room="사망자끼리";
+        if(inGame&&!state.amAlive()) room=state.rules().ghosts()?"사망자끼리":null; // 규칙에서 끄면 채팅 불가
         else if(state.amAlive()&&p==Phase.NIGHT&&"MAFIA".equals(state.myRole())) room="마피아끼리";
         else if(everyone) room="전체";
         else room=null;

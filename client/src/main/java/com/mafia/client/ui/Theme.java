@@ -68,17 +68,19 @@ public final class Theme {
         });
     }
 
-    /** 단계마다 표시줄 배경색. 낮은 따뜻하게, 밤은 어둡게, 투표는 붉게. */
+    /** 단계마다 표시줄 배경색. 낮은 따뜻하게, 밤은 어둡게, 투표는 붉게, 최후변론은 보라, 찬반은 주황 갈색. */
     public static Color phaseColor(Phase p){
         return switch(p){
             case NIGHT->new Color(0x1B2340); case DAY_RESULT->new Color(0x8A4B2A); case DAY_TALK->new Color(0x9A6B1E);
-            case VOTE->new Color(0x7A1F2B); case GAME_END->new Color(0x3A3F55); default->new Color(0x2E3242);
+            case VOTE->new Color(0x7A1F2B); case DEFENSE->new Color(0x4B2E6B); case VERDICT->new Color(0x7A3E12);
+            case GAME_END->new Color(0x3A3F55); default->new Color(0x2E3242);
         };
     }
     public static String phaseIcon(Phase p){
         return switch(p){
             case NIGHT->"phase_night"; case DAY_RESULT->"phase_result"; case DAY_TALK->"phase_day";
-            case VOTE->"phase_vote"; case GAME_END->"phase_end"; default->"phase_waiting";
+            case VOTE->"phase_vote"; case DEFENSE->"phase_talk"; case VERDICT->"phase_vote";
+            case GAME_END->"phase_end"; default->"phase_waiting";
         };
     }
 
