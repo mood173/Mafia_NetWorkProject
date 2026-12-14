@@ -165,7 +165,7 @@ final class ActionButtonsOncePerPhaseTest {
             assertTrue(voteBtn.isEnabled(), "투표가 거절되면 투표 버튼 잠금 해제");
 
             scene.onMessage(Message.of(MessageType.VOTE_RESULT, "1-1", "1-1:3,userA:1"));
-            JTextArea notice = findByType((Container) scene.view(), JTextArea.class);
+            javax.swing.JTextPane notice = findByType((Container) scene.view(), javax.swing.JTextPane.class);
             assertNotNull(notice);
             assertTrue(notice.getText().contains("1-1 처형 (1-1:3,userA:1)"));
             scene.onExit();
