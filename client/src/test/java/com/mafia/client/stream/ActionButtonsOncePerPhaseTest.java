@@ -62,6 +62,53 @@ final class ActionButtonsOncePerPhaseTest {
     }
 
     @Test
+    void onlyNomineeSpeaksAndOnlyOtherSurvivorsCanVoteOnce() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var s=inGame("CITIZEN");
+            var panel=new VotePanel(s,capture);
+            var chat=new ChatPanel(capture);
+            phase(s,"DEFENSE");
+            s.apply(Message.of(MessageType.TRIAL,"userA"));
+            chat.render(s);
+            assertTrue(button(chat,"채팅 보내기").isEnabled());
+            phase(s,"VERDICT");
+            panel.render();
+            assertFalse(button(panel,"처형 찬성").isEnabled());
+            phase(s,"DEFENSE");
+            s.apply(Message.of(MessageType.TRIAL,"userB"));
+            chat.render(s);
+            assertFalse(button(chat,"채팅 보내기").isEnabled());
+            phase(s,"VERDICT");
+            panel.render();
+            button(panel,"처형 반대").doClick();
+            button(panel,"처형 찬성").doClick();
+            assertEquals(List.of(Message.of(MessageType.VERDICT,"NO")),sent);
+        });
+    }
+
+    @Test void restrictedHealAndClosedClockAreReflectedByControls() throws Exception {
+        SwingUtilities.invokeAndWait(()->{
+            var s=inGame("DOCTOR");
+            s.apply(Message.of(MessageType.RULES,"01001,0,0,0,15,10,1"));
+            phase(s,"NIGHT");
+            var abilities=new AbilityPanel(s,capture);
+            s.apply(Message.of(MessageType.HEAL_BLOCK,"userA"));
+            abilities.render();
+            var targets=findByType(abilities,JComboBox.class);
+            assertEquals(2,targets.getItemCount());
+            for(int i=0;i<2;i++) assertNotEquals("userA",targets.getItemAt(i));
+            var votes=new VotePanel(s,capture);
+            phase(s,"DAY_TALK");
+            votes.render();
+            assertTrue(button(votes,"+15초").isEnabled());
+            s.apply(Message.of(MessageType.CLOCK_STATE,"true"));
+            votes.render();
+            assertFalse(button(votes,"+15초").isEnabled());
+            assertFalse(button(votes,"-15초").isEnabled());
+        });
+    }
+
+    @Test
     void nightAbilityCanBeUsedOncePerNight() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             ClientState state = inGame("POLICE");

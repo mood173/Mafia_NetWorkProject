@@ -37,6 +37,7 @@ final class ConversationDirector {
     void phase(String phase, int seconds) {
         epoch++;
         clearTurn();
+        typing.clear();
         if (!phase.equals("DAY_TALK") || seconds <= 2 || room.bots().isEmpty()) return;
         demo = seconds <= 20;
         budget = new ApiBudgetManager(demo);
@@ -81,13 +82,16 @@ final class ConversationDirector {
     }
 
     void receive(Session from, Message m) {
-        if (budget == null) return;
         long now = clock.getAsLong();
         if (m.type() == TYPING) {
-            if (!room.bots().contains(from)) typing.put(from, now + 1700);
+            if (!room.bots().contains(from) && typing.getOrDefault(from, 0L) <= now + 1200) {
+                typing.put(from, now + 1700);
+                String who = game.chatMessage(from.name(),"").field(0);
+                room.broadcast(Message.of(TYPING, who));
+            }
             return;
         }
-        if (!room.bots().contains(from) || !Long.toString(turn).equals(m.field(0))) return;
+        if (budget == null || !room.bots().contains(from) || !Long.toString(turn).equals(m.field(0))) return;
         if (m.type() == TALK_BID && collecting && budget.allowed(from.name())) {
             int score = Math.min(150, Integer.parseInt(m.field(1)));
             if (score > 0) bids.putIfAbsent(from, score);
@@ -95,6 +99,7 @@ final class ConversationDirector {
         if (m.type() == TALK_LINE && speaker == from && line == null && now < expires) {
             line = m.field(1).strip();
             holdUntil = now;
+            if (!demo) due = Math.max(due, Math.min(expires-200, now+line.length()*32L));
             if (line.isBlank() || line.length() > 70 || spoken.contains(normalize(line))) {
                 clearTurn();
                 due = now + 600;

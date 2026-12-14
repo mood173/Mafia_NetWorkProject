@@ -1,6 +1,7 @@
 package com.mafia.server.lobby;
 
 import com.mafia.common.protocol.Message;
+import com.mafia.common.model.Phase;
 import com.mafia.common.protocol.MessageType;
 import com.mafia.server.engine.GameConfig;
 import com.mafia.server.game.GameEventHandler;
@@ -126,6 +127,7 @@ public final class RoomService {
             exit(from);
             return;
         }
+        synchronized (ticket.game()) { room.pause(from); }
         client.reserve();
         Pending held = new Pending(client, ticket.game(), System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(graceMillis));
         pending.put(ticket.key(), held);
@@ -164,6 +166,7 @@ public final class RoomService {
             room.replace(held.old(), current);
             grant(current, held.game());
             current.send(room.state());
+            current.send(room.settings());
             held.game().restore(current.name());
         }
     }
@@ -184,13 +187,22 @@ public final class RoomService {
         if (game != null) {
             synchronized (game) {
                 if (room.inProgress()) {
-                    if (room.bots().contains(from))
+                    // 사망자·밤 마피아는 PR10 방식(TEAM_CHAT)으로, 그 밖은 경탁 방식(canChat + chatMessage 기록)으로.
+                    boolean alive = game.alive().contains(from.name());
+                    if (!alive && room.rules.ghosts()) { // 경탁: 관전 채널 규칙이 켜져 있으면 [관전] CHAT
+                        for (String player : room.players()) if (!game.alive().contains(player))
+                            room.send(player, Message.of(MessageType.CHAT, "[관전] " + from.name(), text));
+                        return;
+                    }
+                    if (!alive || game.phase() == Phase.NIGHT) {
+                        if (room.bots().contains(from)) throw new IllegalArgumentException("지금은 채팅할 수 없습니다");
+                        game.relayChat(from.name(), text);
+                        return;
+                    }
+                    if (!game.canChat(from.name()) || (room.bots().contains(from) && game.phase() != Phase.DEFENSE))
                         throw new IllegalArgumentException("지금은 채팅할 수 없습니다");
-                    // 받을 사람은 판이 정한다: 낮은 전체, 밤의 마피아는 마피아끼리, 사망자는 사망자끼리.
-                    // 봇 토론에는 전체 채팅만 알린다 (밤 마피아·사망자 대화는 봇이 보면 안 되는 내용).
-                    boolean everyone = game.canChat(from.name());
-                    game.relayChat(from.name(), text);
-                    if (everyone) room.humanChat(from);
+                    if (game.phase() == Phase.DAY_TALK) room.humanChat(from);
+                    room.broadcast(game.chatMessage(from.name(), text));
                     return;
                 }
             }
@@ -207,12 +219,22 @@ public final class RoomService {
         room.broadcast(room.state());
         if (room.size() == config.roomCapacity() && room.allReady()) {
             GameSession game = games.create(room, room.eventCount());
+            game.configure(room.rules);
             room.startGame(game);
             game.start();
         }
     }
 
     /** 방장이 대기방에서 한 판의 사건 횟수를 정한다. 방 전체에 알린다. */
+    public synchronized void rules(Session from, String wire) {
+        Room room = roomOf(from);
+        room.resetIfFinished();
+        if (room.game() != null || !room.host().equals(from.name()))
+            throw new IllegalArgumentException("대기 중인 방장만 규칙을 바꿀 수 있습니다");
+        room.rules = com.mafia.common.model.MatchRules.parse(wire);
+        room.broadcast(room.settings());
+    }
+
     public synchronized void events(Session from, String value) {
         Room room = roomOf(from);
         room.resetIfFinished();
@@ -260,6 +282,7 @@ public final class RoomService {
         room.broadcast(Message.of(MessageType.PLAYER_JOIN, player.name()));
         room.broadcast(room.state());
         // 늦게 들어온 사람도 방장이 정해 둔 사건 횟수를 알게 한다. 0이면 기본값이라 보내지 않는다.
+        player.send(room.settings());
         if (room.eventCount() > 0) player.send(room.events());
     }
 

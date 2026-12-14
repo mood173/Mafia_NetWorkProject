@@ -47,6 +47,8 @@ final class BotGameTest {
             a.send(MessageType.CREATE_ROOM, "봇게임", "PUBLIC");
             a.awaitState("userA:false");
 
+            // 이 검사는 즉시 처형 모드의 2초 투표를 사용한다.
+            a.send(MessageType.RULES, com.mafia.common.model.MatchRules.CLASSIC.encode());
             List<BotClient> bots = RoomBotFiller.fill("127.0.0.1", server.port(), 1, "", List.of("userA"));
             opened.addAll(bots);
             a.await(MessageType.ROOM_STATE, m -> m.field(4).split(",").length == 6 && m.field(4).indexOf(":false") == m.field(4).lastIndexOf(":false"));

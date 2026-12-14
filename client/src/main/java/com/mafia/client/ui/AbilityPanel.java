@@ -27,7 +27,11 @@ public final class AbilityPanel extends JPanel implements com.mafia.client.chara
     public void render(){
         if(state.phase()!=lastPhase){lastPhase=state.phase();used=false;}
         Object selected=target.getSelectedItem();target.removeAllItems();
-        for(String name:state.alive())if(state.myRole().equals("DOCTOR") || !name.equals(state.myName()))target.addItem(name);
+        for(String name:state.alive())if (state.myRole().equals("DOCTOR")
+                ? !state.rules().limitHeal() || !name.equals(state.blockedHeal()) : !name.equals(state.myName()))
+            target.addItem(name);
+        target.setToolTipText(state.rules().limitHeal() && state.myRole().equals("DOCTOR") && !state.blockedHeal().isBlank()
+                ? state.blockedHeal()+" 님은 지난밤에 보호해 제외됩니다" : null);
         if(selected!=null)target.setSelectedItem(selected);
         boolean active=!used && state.amAlive() && state.phase()==Phase.NIGHT && !state.myRole().equals("CITIZEN") && !state.myRole().isEmpty();
         send.setEnabled(active);target.setEnabled(active);

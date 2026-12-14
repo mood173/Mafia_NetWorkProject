@@ -29,6 +29,8 @@ public final class Room implements RoomChannel {
     private final java.util.Set<Session> bots = new java.util.concurrent.CopyOnWriteArraySet<>();
     private GameSession game;
     private ConversationDirector director;
+    com.mafia.common.model.MatchRules rules = com.mafia.common.model.MatchRules.DEFAULT;
+    Message settings() { return Message.of(MessageType.RULES, rules.encode()); }
     private int eventCount; // 한 판의 사건 횟수. 방장이 대기방에서 정한다
 
     Room(int id, String title, boolean privateRoom, String code) {
@@ -49,11 +51,38 @@ public final class Room implements RoomChannel {
         ready.put(player.name(), false);
     }
 
+    // 복귀 키가 있는 사람이 놓친 메시지만, 원래 수신자별로 분리한다.
+    private final Map<Session,java.util.Deque<Message>> missed = new java.util.concurrent.ConcurrentHashMap<>();
+    void pause(Session session) { missed.put(session,new java.util.ArrayDeque<>()); }
+
+    private void deliver(Session player,Message message) {
+        var queue=missed.get(player);
+        if (queue==null) { player.send(message); return; }
+        switch(message.type()) {
+            case CHAT, SYSTEM_CHAT, POLICE_RESULT, NIGHT_RESULT, VOTE_RESULT, VOTE_CAST -> {
+                if (queue.size()>=48) {
+                    var discard=queue.stream().filter(m -> m.type()==MessageType.CHAT).findFirst();
+                    if (discard.isPresent()) queue.removeFirstOccurrence(discard.get());
+                    else if (message.type()==MessageType.CHAT) return;
+                    else queue.removeFirst();
+                }
+                queue.addLast(message);
+            }
+            default -> { } // 단계, 역할, 행동 상태는 GameSession.restore가 최신 값만 보낸다.
+        }
+    }
+
     void replace(Session old, Session replacement) {
         members.set(members.indexOf(old), replacement);
+        var queue=missed.remove(old);
+        if (queue!=null && !queue.isEmpty()) {
+            replacement.send(Message.of(MessageType.SYSTEM_CHAT,"연결 중단 중 놓친 기록 "+queue.size()+"건"));
+            queue.forEach(replacement::send);
+        }
     }
 
     void remove(Session player) {
+        missed.remove(player);
         members.remove(player);
         bots.remove(player);
         ready.remove(player.name());
@@ -124,13 +153,13 @@ public final class Room implements RoomChannel {
     public void broadcast(Message message) {
         if (message.type() == MessageType.PHASE_CHANGE && director != null)
             director.phase(message.field(0), Integer.parseInt(message.field(1)));
-        for (Session member : members) member.send(message);
+        for (Session member : members) deliver(member,message);
     }
 
     @Override
     public void send(String playerName, Message message) {
         for (Session member : members) {
-            if (member.name().equals(playerName)) member.send(message);
+            if (member.name().equals(playerName)) deliver(member,message);
         }
     }
 }

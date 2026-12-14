@@ -3,6 +3,21 @@ dependencies { implementation project(':common'); implementation project(':serve
 application { mainClass = 'PersonalChecks' }
 tasks.named('check') { dependsOn tasks.named('run') }
 
+tasks.register('evaluateGemini', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.mafia.client.bot.BatchSimRunner'
+    workingDir = rootProject.projectDir
+    args '--live'
+}
+
+tasks.register('simulate', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.mafia.client.bot.BatchSimRunner'
+    systemProperty 'mafia.disableGemini', 'true'
+}
+
 // 화면 흐름 검사 (창을 띄우므로 화면이 있는 환경에서만): gradlew :verification:uiCheck
 tasks.register('uiCheck', JavaExec) {
     dependsOn classes

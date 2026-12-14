@@ -15,6 +15,8 @@ public final class Words {
             case "DAY_RESULT" -> "아침";
             case "DAY_TALK" -> "토론";
             case "VOTE" -> "투표";
+            case "DEFENSE" -> "최후의 변론";
+            case "VERDICT" -> "처형 찬반";
             case "GAME_END" -> "게임 종료";
             default -> value;
         };
