@@ -7,6 +7,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -52,6 +54,7 @@ final class BotMemory {
         return true;
     }
     private List<String> alive = List.of();
+    private final Set<String> roster = new LinkedHashSet<>();
     private String eventCode = "";
     private String eventDescription = "";
     private final Map<String, String> openVotes = new LinkedHashMap<>();
@@ -79,6 +82,7 @@ final class BotMemory {
         submittedTarget = "";
         role = "";
         alive = List.of();
+        roster.clear();
         eventCode = "";
         eventDescription = "";
         disguiseRole = "";
@@ -138,6 +142,7 @@ final class BotMemory {
             deadlineNanos = System.nanoTime() + Math.max(0, seconds) * 1_000_000_000L;
         }
         alive = List.copyOf(alivePlayers);
+        roster.addAll(alivePlayers);
     }
 
     synchronized void onEvent(String code, String description) {
@@ -215,6 +220,7 @@ final class BotMemory {
                 day,
                 (int) ((remainingMillis() + 999) / 1000),
                 alive,
+                List.copyOf(roster),
                 eventCode,
                 eventDescription,
                 Map.copyOf(openVotes),
@@ -236,6 +242,7 @@ final class BotMemory {
             int day,
             int remainingSeconds,
             List<String> alive,
+            List<String> roster,
             String eventCode,
             String eventDescription,
             Map<String, String> openVotes,

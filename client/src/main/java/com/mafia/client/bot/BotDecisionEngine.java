@@ -71,26 +71,27 @@ final class BotDecisionEngine {
     void hear(BotMemory.Snapshot s, String who, String line) {
         sender = who;
         text = line.replace(" ...라고 가면이 말했다", "");
-        topic = mentioned(text, s.alive());
+        topic = mentioned(text, s.roster());
         consecutiveQuestions = text.contains("?") ? consecutiveQuestions + 1 : 0;
         if (who.equals(s.name())) return;
-        if (mentions(text, s.name()) && accusation(text)) {
+        boolean accusedMe = topic.equals(s.name()) && accusation(text);
+        if (accusedMe) {
             pressure = pressureNow() + persona.sensitivity;
             pressureAt = System.nanoTime();
         }
         if (who.equals("???")) return;
         if (!roleClaim(text).isEmpty()) strongestOtherClaim = who;
-        if (mentions(text, s.name()) && accusation(text)) lastAccuser = who;
+        if (accusedMe) lastAccuser = who;
         talkCounts.merge(who, 1, Integer::sum);
-        claims.observe(s.day(), who, text, s.alive(), opinions);
-        if (mentions(text, s.name()) && accusation(text) && !text.contains("왜"))
+        claims.observe(s.day(), who, text, s.alive().contains(topic) ? topic : "", opinions);
+        if (accusedMe && !text.contains("왜"))
             opinions.adjust(who, 7 + persona.skepticism / 3, "나를 지목");
         if (text.contains("찍자") && text.length() < 14)
             opinions.adjust(who, 9, "근거 없는 투표 유도");
         if (!claims.role(who).isEmpty() && claims.role(who).equals(actualRole(s))
                 && !s.role().equals("CITIZEN") && !s.role().equals("MAFIA"))
             opinions.adjust(who, 30, "내 직업과 충돌");
-        if (!focus.isEmpty() && !who.equals(focus) && mentions(text, focus)
+        if (!focus.isEmpty() && !who.equals(focus) && topic.equals(focus)
                 && (text.contains("무조건 믿") || text.contains("절대 아닐")))
             opinions.adjust(who, 9, "근거 없이 지목 대상을 옹호");
         if (who.equals(focus) && text.length() > 14 && (text.contains("때문") || text.contains("근거")))
@@ -184,7 +185,7 @@ final class BotDecisionEngine {
         boolean human = kind.equals("HUMAN");
         boolean fresh = kind.equals("BREAK") || kind.equals("OPEN");
         boolean mine = sender.equals(s.name()) || (anonymous && text.equals(s.lastMyChat()));
-        boolean direct = !fresh && !mine && mentions(text, s.name());
+        boolean direct = !fresh && !mine && topic.equals(s.name());
         boolean attacked = direct && accusation(text);
         String role = actualRole(s);
         boolean contest = !mine && !fresh && !role.equals("시민") && roleClaim(text).equals(role);
@@ -294,8 +295,8 @@ final class BotDecisionEngine {
                     : pick("아직 나온 단서도 없는데 한 명 몰아가면 마피아만 좋지", "난 무작정 찍자는 쪽은 좀 못 믿겠어",
                            "그럼 직업 말한 사람 있으면 맞대응부터 들어보자");
         } else if (accusation(text)) {
-            String accused = mentioned(text, people);
-            if (!accused.isEmpty()) target = accused;
+            if (!people.contains(topic)) return new Plan(STAY_SILENT, "", 0, "", "");
+            target = topic;
             boolean agree = opinions.score(target) >= 50;
             intent = agree ? AGREE : DISAGREE;
             score = 44;
