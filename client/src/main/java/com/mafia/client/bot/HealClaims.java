@@ -124,6 +124,9 @@ final class HealClaims {
 
     boolean repeated(int day,String actor) { return repeated.contains(new Key(day,actor)); }
     boolean changed(int day,String actor) { return changed.contains(new Key(day,actor)); }
+    /** 어느 밤이든 이 사람의 보호 대상 번복이 기록됐는가. 어제 일어난 번복도 오늘 지적할 수 있다. */
+    boolean changed(String actor) { return changed.stream().anyMatch(k -> k.actor().equals(actor)); }
+    boolean repeated(String actor) { return repeated.stream().anyMatch(k -> k.actor().equals(actor)); }
     String get(int day,String actor) { return targets.getOrDefault(new Key(day,actor),""); }
 
     String summary() {

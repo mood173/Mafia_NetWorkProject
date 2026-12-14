@@ -138,6 +138,57 @@ class HealClaimsTest {
         assertEquals("",HealClaims.target("55","1-4 너 어제 3 살렸고 오늘은 뭐 했어?",players));
     }
 
+    @Test void reversalFromAnEarlierNightCanStillBeRaised() {
+        var m=new BotMemory("1-1");
+        var b=dayFirstBrain();
+        var s=dayFirstMorning(m,b,3);
+        b.hear(s,"1-4","첫날 밤엔 3 지켰어");
+        b.hear(s,"1-4","첫날 밤엔 나를 지켰어");
+        assertTrue(b.publicHeals.changed(2,"1-4"));
+        assertFalse(b.publicHeals.changed(3,"1-4"));
+        assertFalse(b.claims.conflict("1-4").isEmpty());
+        assertTrue(b.consistent(s,challenge("1-4는 첫날 보호 대상을 번복했잖아")));
+    }
+
+    private LlmBotStrategy answering(String json) {
+        return new LlmBotStrategy(new LlmTextGenerator(){
+            public boolean isConfigured(){return true;}
+            public Optional<String> generate(String p,long t){return Optional.of(json);}
+        },new RandomBotStrategy(new Random(1)));
+    }
+
+    @Test void policeReportIsNotRestatedOrRepeated() {
+        var s=morning("POLICE");
+        brain.investigate(s.day(),"3",false);
+        String report=brain.modelReport(s);
+        assertTrue(report.startsWith("나 경찰인데"),report);
+        var draft=new BotDecisionEngine.Plan(SpeechIntent.ANSWER,"55",80,"왜?","");
+        var restated=answering("""
+            {"speak":true,"intent":"CLAIM_ROLE","message":"내가 경찰이야 {REPORT}"}
+            """).choose(s,draft,report,2000);
+        assertEquals(report,restated.plan().line());
+        var embedded=answering("""
+            {"speak":true,"intent":"CLAIM_ROLE","message":"이미 {REPORT}에서 밝혔잖아"}
+            """).choose(s,draft,report,2000);
+        assertEquals(report,embedded.plan().line());
+        brain.delivered(s,restated.plan(),restated.plan().line());
+        assertEquals("",brain.modelReport(s));
+    }
+
+    @Test void localAnswerDoesNotRepeatTodaysReport() {
+        var s=morning("POLICE");
+        brain.investigate(s.day(),"3",false);
+        String report=brain.modelReport(s);
+        brain.delivered(s,new BotDecisionEngine.Plan(SpeechIntent.CLAIM_ROLE,"",80,report,""),report);
+        memory.onChat("1-3","1-1야, 경찰 결과 나왔는데 왜 마피아를 못 잡았어?");
+        brain.hear(memory.snapshot(),"1-3","1-1야, 경찰 결과 나왔는데 왜 마피아를 못 잡았어?");
+        String line=brain.plan(memory.snapshot(),"HUMAN").line();
+        assertFalse(line.contains("조사했는데"),line);
+        memory.onChat("1-3","1-1 누구 조사했다고?");
+        brain.hear(memory.snapshot(),"1-3","1-1 누구 조사했다고?");
+        assertTrue(brain.plan(memory.snapshot(),"HUMAN").line().contains("3 조사했는데"));
+    }
+
     @Test void duplicateModelReportIsEmittedOnce() {
         var s=morning("DOCTOR");
         brain.protect(s.day(),s.name());

@@ -49,8 +49,9 @@ final class BotDecisionEngine {
     private final Deque<String> reflections=new ArrayDeque<>();
     private String leaning="";
 
+    /** 오늘 이미 공개한 조사·보호 결과는 직접 대상을 물을 때만 다시 쓰게 한다. 경찰과 사칭도 같다. */
     String modelReport(BotMemory.Snapshot s) {
-        if (actualRole(s).equals("의사") && !claims.report(s.day()).isEmpty()
+        if (!claims.report(s.day()).isEmpty()
                 && !(topic.equals(s.name()) && text.matches(".*(누구|누굴|대상|다시|어디).*"))) return "";
         return allowedReport(s);
     }
@@ -145,14 +146,14 @@ final class BotDecisionEngine {
         var names=references(line,s.roster()).stream().distinct().toList();
         String who=names.isEmpty()?target:names.get(0);
         if (who.isBlank()) return false;
-        if (body.matches(".*(힐|보호|지켰|살렸).*")) return publicHeals.changed(s.day(),who);
+        if (body.matches(".*(힐|보호|지켰|살렸).*")) return publicHeals.changed(who);
         return !claims.conflict(who).isBlank();
     }
 
     private String observeHeal(BotMemory.Snapshot s,String who,String line) {
         String heal=publicHeals.observe(s,who,line,rules.dayFirst(),rules.limitHeal(),opinions);
-        if (publicHeals.changed(s.day(),who)) claims.healConflict(who,"같은 밤 보호 대상이 바뀜");
-        else if (publicHeals.repeated(s.day(),who)) claims.healConflict(who,"연속 보호 금지인데 두 밤 같은 대상을 보호했다고 함");
+        if (publicHeals.changed(who)) claims.healConflict(who,"같은 밤 보호 대상이 바뀜");
+        else if (publicHeals.repeated(who)) claims.healConflict(who,"연속 보호 금지인데 두 밤 같은 대상을 보호했다고 함");
         return heal;
     }
 
@@ -162,7 +163,7 @@ final class BotDecisionEngine {
         claims.observe(s.day(),who,line,target,opinions);
         String heal=observeHeal(s,who,line);
         if (!heal.isBlank()) target=heal;
-        impossibleReport |= publicHeals.repeated(s.day(),who);
+        impossibleReport |= publicHeals.repeated(who);
         // 여러 줄로 변론해도 앞에서 제시한 근거와 모순을 유지한다.
         boolean report = !heal.isBlank() || (line.matches(".*(조사했|조사함).*") && !line.contains("?"));
         String role = claims.role(who);
@@ -520,9 +521,12 @@ final class BotDecisionEngine {
             score = 145;
             intent = ANSWER;
             if (requestRole || text.contains("조사") || text.contains("보호") || text.contains("힐")) {
+                // 오늘 이미 공개한 결과는 대상을 다시 묻는 경우에만 반복한다.
+                boolean told = !claims.report(s.day()).isEmpty() && !text.matches(".*(누구|누굴|대상|다시|어디).*");
                 line = report.isEmpty() ? role.equals("시민") ? "난 시민이야. 직접 확인할 능력은 없어" : "지금은 직업 더 안 밝힐게"
-                        : "아까 말한 대로 " + report;
-                if (!report.isEmpty()) intent = s.role().equals("MAFIA") ? FAKE_CLAIM : CLAIM_ROLE;
+                        : told ? "결과는 아까 말한 그대로야. 밤마다 한 명씩만 확인할 수 있어"
+                        : report;
+                if (!report.isEmpty() && !told) intent = s.role().equals("MAFIA") ? FAKE_CLAIM : CLAIM_ROLE;
             } else if (text.contains("어제") && text.contains("찍") && !lastVote.isEmpty()) {
                 line = "어제 내 표는 " + lastVote + "였어";
             } else if (text.contains("왜") && text.contains("골랐")) {
@@ -580,7 +584,8 @@ final class BotDecisionEngine {
             score = 63;
             target = sender;
             line = publicHeals.get(s.day(),sender).equals(sender)
-                    ? sender+" 자힐했다는 거지? 다른 의사 주장도 들어보자"
+                    ? sender+(s.alive().stream().anyMatch(p -> !p.equals(sender) && claims.role(p).equals("의사"))
+                            ? " 자힐했다는 거지? 다른 의사 주장이랑 비교해 보자" : " 자힐했다는 거지? 왜 자신을 골랐어?")
                     : text.contains("조사했") || text.contains("보호했")
                     ? sender + " 근데 왜 그 사람 골랐어?" : sender + (beforeFirstNight(s) ? " 첫날부터 밝힌 이유가 뭐야?" : " 그럼 어제 누구 봤어?");
         } else if (text.contains("누구 찍") || text.contains("누가 제일 의심") || text.contains("누구한테 투표")) {
