@@ -6,7 +6,7 @@ import java.util.Set;
 /**
  * 메시지 종류 목록 (제안서 10.2에서 시작해 늘려 옴).
  * 괄호 안 숫자는 방향별 필드 개수이고, -1은 그 방향으로는 보내지 않는다는 뜻이다.
- * CHAT의 마지막 필드만 '|'가 들어가도 나누지 않는다 (채팅 내용 보호).
+ * CHAT과 TEAM_CHAT의 마지막 필드만 '|'가 들어가도 나누지 않는다 (채팅 내용 보호).
  * 필드를 바꿀 때는 두 사람이 같이 바꾸고 노션 설계 문서에 남긴다.
  */
 public enum MessageType {
@@ -40,6 +40,7 @@ public enum MessageType {
     PHASE_CHANGE    (-1,   2),   // 단계, 제한 시간(초)
     CHAT            ( 1,   2),   // 내용 / 보낸 사람, 내용
     SYSTEM_CHAT     (-1,   1),   // 내용
+    TEAM_CHAT       (-1,   3),   // 대화방 MAFIA 또는 DEAD, 보낸 사람, 내용. 밤의 마피아끼리·사망자끼리 대화 (그 대화방 사람에게만 보낸다)
     MAFIA_ATTACK    ( 1,  -1),   // 대상
     POLICE_CHECK    ( 1,  -1),   // 대상
     POLICE_RESULT   (-1,   2),   // 대상, true 또는 false (개인 메시지)
@@ -79,6 +80,11 @@ public enum MessageType {
             if (type.usedIn(direction)) result.add(type);
         }
         return result;
+    }
+
+    /** 마지막 필드에 '|'를 그대로 둘 수 있는 채팅 메시지인가. */
+    public boolean keepsBarInLastField() {
+        return this == CHAT || this == TEAM_CHAT;
     }
 
     /** 판 진행으로 넘기는 게임 커맨드. */
