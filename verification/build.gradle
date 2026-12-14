@@ -3,6 +3,14 @@ dependencies { implementation project(':common'); implementation project(':serve
 application { mainClass = 'PersonalChecks' }
 tasks.named('check') { dependsOn tasks.named('run') }
 
+tasks.register('evaluateGemini', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.mafia.client.bot.BatchSimRunner'
+    workingDir = rootProject.projectDir
+    args '--live'
+}
+
 tasks.register('simulate', JavaExec) {
     dependsOn classes
     classpath = sourceSets.main.runtimeClasspath
