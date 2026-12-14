@@ -62,7 +62,7 @@ public final class GameSession implements GameEventHandler {
 
     private void record(String line) {
         if (history.size() == 160) history.removeFirst();
-        history.addLast(line);
+        history.addLast(line.replace('|','｜').replace('\n',' ').replace('\r',' '));
     }
 
     private int duration(Phase next) {
@@ -203,13 +203,14 @@ public final class GameSession implements GameEventHandler {
             reject(actor, MessageType.VOTE, RejectCode.INVALID_TARGET, "투표 대상 오류");
             return;
         }
-        votes.put(actor, target);
+        String previous=votes.put(actor, target);
+        if (previous!=null && !previous.equals(target)) record(day+"일 · "+actor+" 표 변경 "
+                +(previous.isEmpty()?"기권":previous)+" → "+(target.isEmpty()?"기권":target));
         notifyActor(actor, target.isEmpty() ? "기권하셨습니다." : target + "님을 투표하셨습니다.");
         events.onVote(actor, target).forEach(channel::broadcast);
         if (!rules.revote() && hasEveryoneVoted()) completePhase(phaseRevision, CompletionReason.ALL_VOTES_CAST);
     }
 
-    /** 살아 있는 사람이 모두 투표했는지만 본다. */
     private void adjustTime(String actor, String value) {
         if (adjusted || remainingSeconds()==0 || !Set.of("+","-").contains(value)
                 || clockVotes.putIfAbsent(actor,value)!=null) {
@@ -220,6 +221,7 @@ public final class GameSession implements GameEventHandler {
         channel.broadcast(Message.of(MessageType.TIME_BALLOT, value, Integer.toString(count)));
         if (count <= alive.size()/2) return;
         adjusted = true;
+        channel.broadcast(Message.of(MessageType.CLOCK_STATE,"true"));
         int left = remainingSeconds();
         int seconds = value.equals("+") ? Math.min(180, left+15) : Math.max(Math.min(left,5), left-15);
         cancelPhaseTimeout();
@@ -227,6 +229,7 @@ public final class GameSession implements GameEventHandler {
         phaseDeadlineNanos = timer.nowNanos() + seconds*1_000_000_000L;
         phaseTimeout = timer.schedule(seconds, () -> completePhase(revision, CompletionReason.DEADLINE));
         broadcastState();
+        record(day+"일 · 토론 시간 조정 "+value+"15초 요청 "+count+"표 → 남은 시간 "+seconds+"초");
         channel.broadcast(Message.of(MessageType.SYSTEM_CHAT, "토론 시간 조정 · 남은 시간 " + seconds + "초"));
     }
 
@@ -247,7 +250,9 @@ public final class GameSession implements GameEventHandler {
         int yes = Collections.frequency(judgments.values(), true);
         int eligible = alive.size()-1;
         String eliminated = alive.contains(nominee) && yes > eligible/2 ? nominee : "";
-        String summary = nominee + " 처형 찬성 " + yes + " / 유권자 " + eligible;
+        String summary = nominee + " 처형 " + (eliminated.isEmpty() ? "부결" : "가결")
+                + " · 찬성 " + yes + " / 반대 " + (judgments.size()-yes)
+                + " / 미투표 " + (eligible-judgments.size()) + " (필요 " + (eligible/2+1) + "표)";
         channel.broadcast(Message.of(MessageType.SYSTEM_CHAT, summary));
         judgments.forEach((who,choice) -> record(who + (choice ? " 찬성" : " 반대")));
         record(summary);
@@ -269,7 +274,7 @@ public final class GameSession implements GameEventHandler {
         votes.remove(actor);
         judgments.remove(actor);
         clockVotes.remove(actor);
-        votes.forEach((voter, target) -> { if (target.equals(actor)) retargets.add(Map.entry(voter, MessageType.VOTE)); });
+        if (phase == Phase.VOTE) votes.forEach((voter, target) -> { if (target.equals(actor)) retargets.add(Map.entry(voter, MessageType.VOTE)); });
         votes.entrySet().removeIf(vote -> vote.getValue().equals(actor));
         nightTargets.remove(actor);
         nightTargets.forEach((user, action) -> { if (action.getValue().equals(actor)) retargets.add(Map.entry(user, action.getKey())); });
@@ -372,6 +377,9 @@ public final class GameSession implements GameEventHandler {
             transitionTo(Phase.DEFENSE);
             return;
         }
+        record(day+"일 · "+(result.eliminated().isEmpty() ? (tally.isEmpty() ? "유효표 없음" : "동률") : result.eliminated()+" 처형"));
+        if (rules.trial()) channel.broadcast(Message.of(MessageType.SYSTEM_CHAT,
+                (tally.isEmpty() ? "유효표 없음" : "최다 득표 동률") + " · 변론과 찬반 투표 없이 넘어갑니다."));
         channel.broadcast(Message.of(MessageType.VOTE_RESULT, result.eliminated(), tally));
         if (!result.eliminated().isEmpty()) markDead(result.eliminated(), "VOTE");
         if (!finishGameIfWon()) transitionTo(phaseRules.get(Phase.VOTE).next());
@@ -398,7 +406,15 @@ public final class GameSession implements GameEventHandler {
         int seconds = duration(next);
         phaseDeadlineNanos = timer.nowNanos() + seconds * 1_000_000_000L;
         if (next == Phase.VOTE) votes.clear();
+        switch(next) {
+            case DAY_RESULT -> record("── "+day+"일차 ──");
+            case NIGHT -> record("── "+nights+"번째 밤 ──");
+            case GAME_END -> record("게임 종료");
+            default -> { }
+        }
         if (next == Phase.NIGHT) nightTargets.clear();
+        if (next==Phase.NIGHT && rules.limitHeal())
+            alive.forEach(this::sendHealBlock);
         channel.broadcast(Message.of(MessageType.PHASE_CHANGE, next.name(), Integer.toString(seconds)));
         if (next == Phase.DEFENSE || next == Phase.VERDICT)
             channel.broadcast(Message.of(MessageType.TRIAL, nominee));
@@ -450,6 +466,11 @@ public final class GameSession implements GameEventHandler {
     /** 밤 시작(첫 밤 포함)과 아침(밤 → 낮 결과)에 방 전체로 보내는 시스템 안내. */
     private void announce(Phase next) {
         switch (next) {
+            case DEFENSE -> channel.broadcast(Message.of(MessageType.SYSTEM_CHAT,
+                    "최후의 변론 · " + nominee + " 님만 채팅할 수 있습니다."));
+            case VERDICT -> channel.broadcast(Message.of(MessageType.SYSTEM_CHAT,
+                    nominee + " 처형 찬반 투표 · 후보 제외 " + (alive.size()-1) + "명 중 "
+                            + ((alive.size()-1)/2+1) + "명 이상 찬성 시 처형합니다."));
             case NIGHT -> channel.broadcast(Message.of(MessageType.SYSTEM_CHAT, "[SYSTEM]: 밤이 찾아왔습니다."));
             case DAY_RESULT -> channel.broadcast(Message.of(MessageType.SYSTEM_CHAT, "[SYSTEM]: 아침이 밝았습니다."));
             default -> { }
@@ -458,6 +479,7 @@ public final class GameSession implements GameEventHandler {
 
     /** 오늘의 사건을 방 전체에 알리고, 사건이 정한 사람에게만 가는 안내가 있으면 보낸다. */
     private void announceEvent(DayEvent event) {
+        record(day+"일 · 사건 "+event.description());
         channel.broadcast(Message.of(MessageType.EVENT, event.code(), event.description()));
         Map<String, Team> teams = new LinkedHashMap<>();
         alive.forEach(name -> teams.put(name, roles.get(name).team()));
@@ -476,6 +498,11 @@ public final class GameSession implements GameEventHandler {
         phaseTimeout = null;
     }
 
+    private void sendHealBlock(String player) {
+        if (roles.get(player).name()==com.mafia.common.model.RoleName.DOCTOR)
+            channel.send(player, Message.of(MessageType.HEAL_BLOCK,lastHeal));
+    }
+
     /** 현재 단계와 본인에게 허용된 정보만 복구한다. */
     public synchronized void restore(String player) {
         boolean acted = switch (phase) {
@@ -489,6 +516,9 @@ public final class GameSession implements GameEventHandler {
                 String.join(",", alive), Integer.toString(remainingSeconds())));
         events.active().ifPresent(e -> channel.send(player, Message.of(MessageType.EVENT, e.code(), e.description())));
         channel.send(player, Message.of(MessageType.RESUME, Boolean.toString(acted)));
+        if (phase==Phase.NIGHT && rules.limitHeal()) sendHealBlock(player);
+        if (phase==Phase.DAY_TALK) channel.send(player,Message.of(MessageType.CLOCK_STATE,
+                Boolean.toString(adjusted || clockVotes.containsKey(player))));
         if (phase == Phase.DEFENSE || phase == Phase.VERDICT) channel.send(player, Message.of(MessageType.TRIAL, nominee));
         if (finalResult != null) {
             history.forEach(line -> channel.send(player, Message.of(MessageType.HISTORY, line)));
@@ -511,6 +541,11 @@ public final class GameSession implements GameEventHandler {
 
     /** 게임 중 채팅 한 줄을 방에 전달할 메시지. 채팅을 중계하는 쪽이 canChat을 통과한 뒤 부른다. */
     public synchronized Message chatMessage(String name, String text) {
+        // 입력 중 표시를 만들 때 호출하는 빈 본문은 기록하지 않는다.
+        if (!text.isBlank() && canChat(name)) {
+            String label=phase==Phase.DEFENSE ? "변론" : phase==Phase.VOTE ? "투표 중" : "토론";
+            record(day+"일 · "+label+" · "+name+"  "+text);
+        }
         if (phase == Phase.DEFENSE) return Message.of(MessageType.CHAT, name, text);
         return events.chat(name, text);
     }

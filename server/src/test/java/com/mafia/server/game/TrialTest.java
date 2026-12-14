@@ -107,6 +107,9 @@ class TrialTest implements RoomChannel, PhaseTimer {
         for(String who:List.of("A","B","C","D")) sendToGame(who,TIME_BALLOT,"+");
         old.run();
         assertEquals(55,game.remainingSeconds());
+        assertTrue(events.contains(Message.of(CLOCK_STATE,"true")));
+        game.restore("P");
+        assertTrue(personal.get("P").contains(Message.of(CLOCK_STATE,"true")));
         next.run();
         sendToGame("A",VOTE,"B");
         sendToGame("A",VOTE,"C");
@@ -115,6 +118,41 @@ class TrialTest implements RoomChannel, PhaseTimer {
         assertTrue(got("A",ERROR));
         next.run();
         assertTrue(game.canChat("C"));
+    }
+
+    @Test void defaultRoomUsesTrialWithoutOpeningSettings() {
+        record User(String name) implements Session { public void send(Message m) {} }
+        var config=GameConfig.defaults();
+        var rooms=new RoomService(config,new GameSessionFactory(config,RoleCatalog.standard(),
+                DefaultCharacterService::new,this,new Random(5)),new RoomRegistry(new Random(5)));
+        var users=names.stream().map(User::new).toList();
+        rooms.create(users.get(0),"test","PUBLIC");
+        for(var u:users.subList(1,6)) rooms.join(u,"1");
+        for(var u:users) rooms.ready(u,"true");
+        game=(GameSession)rooms.gameOf("A");
+        for (var phase:List.of(Phase.NIGHT,Phase.DAY_RESULT,Phase.DAY_TALK)) {
+            assertEquals(phase,game.phase());
+            next.run();
+        }
+        for(String name:names) sendToGame(name,VOTE,name.equals("A")?"":"A");
+        assertEquals(Phase.DEFENSE,game.phase());
+        assertEquals(15,game.remainingSeconds());
+        assertThrows(IllegalArgumentException.class,()->rooms.chat(users.get(0),"끼어들기"));
+        rooms.chat(users.get(3),"제 변론입니다");
+        next.run();
+        assertEquals(Phase.VERDICT,game.phase());
+        assertEquals(10,game.remainingSeconds());
+    }
+
+    @Test void tiedNominationsSkipTrial() {
+        start();
+        next.run();
+        sendToGame("P",VOTE,"A");
+        sendToGame("D",VOTE,"B");
+        next.run();
+        assertFalse(saw(TRIAL));
+        assertEquals(Phase.NIGHT,game.phase());
+        assertEquals(6,game.alive().size());
     }
 
     @Test void roomOptionsAndGhostChannelStayIsolated() {

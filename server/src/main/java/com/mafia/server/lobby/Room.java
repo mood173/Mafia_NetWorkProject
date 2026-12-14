@@ -29,7 +29,7 @@ public final class Room implements RoomChannel {
     private final java.util.Set<Session> bots = new java.util.concurrent.CopyOnWriteArraySet<>();
     private GameSession game;
     private ConversationDirector director;
-    com.mafia.common.model.MatchRules rules = com.mafia.common.model.MatchRules.CLASSIC;
+    com.mafia.common.model.MatchRules rules = com.mafia.common.model.MatchRules.DEFAULT;
     Message settings() { return Message.of(MessageType.RULES, rules.encode()); }
     private int eventCount; // 한 판의 사건 횟수. 방장이 대기방에서 정한다
 

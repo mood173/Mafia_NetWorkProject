@@ -275,7 +275,7 @@ public final class RoomService {
         room.broadcast(Message.of(MessageType.PLAYER_JOIN, player.name()));
         room.broadcast(room.state());
         // 늦게 들어온 사람도 방장이 정해 둔 사건 횟수를 알게 한다. 0이면 기본값이라 보내지 않는다.
-        if (!room.rules.equals(com.mafia.common.model.MatchRules.CLASSIC)) player.send(room.settings());
+        player.send(room.settings());
         if (room.eventCount() > 0) player.send(room.events());
     }
 
