@@ -26,6 +26,7 @@ public final class LobbyHandlers {
         router.register(MessageType.JOIN_PRIVATE, guarded((from, m) -> rooms.joinPrivate(from, m.field(0))));
         router.register(MessageType.LEAVE_ROOM, guarded((from, m) -> rooms.leave(from)));
         router.register(MessageType.READY, guarded((from, m) -> rooms.ready(from, m.field(0))));
+        router.register(MessageType.RULES, guarded((from, m) -> rooms.rules(from, m.field(0))));
         router.register(MessageType.ROOM_EVENTS, guarded((from, m) -> rooms.events(from, m.field(0))));
         router.register(MessageType.CHAT, guarded((from, m) -> rooms.chat(from, m.field(0))));
     }

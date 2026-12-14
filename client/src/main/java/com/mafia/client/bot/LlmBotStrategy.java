@@ -65,7 +65,8 @@ final class LlmBotStrategy {
         MessageType type = typeOpt.get();
         String prompt = context + "\n" + BotHarness.buildActionPrompt(snapshot, type, validTargets);
         long timeoutMs = Math.min(remainingMs - 800, snapshot.isStorm() ? STORM_TIMEOUT_MS : NORMAL_TIMEOUT_MS);
-        Optional<String> raw = llm.generate(prompt, timeoutMs);
+        var ids = new PlayerIds(snapshot.roster());
+        Optional<String> raw = llm.generate(ids.prompt(prompt), timeoutMs).flatMap(ids::decode);
         if (raw.isPresent()) {
             Optional<String> validated = BotHarness.validateTarget(raw.get(), validTargets, snapshot.roster());
             if (validated.isPresent()) {
@@ -77,10 +78,12 @@ final class LlmBotStrategy {
 
     String dialogue(BotMemory.Snapshot snapshot, BotDecisionEngine.Plan plan, long budget) {
         // 조사 결과와 공개 약속은 모델이 사실 관계를 바꾸지 못하게 고정한다.
-        if (!llm.isConfigured() || plan.claim() || plan.line().startsWith("그때 말한 건") || plan.intent() == SpeechIntent.PERSUADE
+        if (!llm.isConfigured() || FactGuard.locked(plan) || plan.line().startsWith("그때 말한 건") || plan.intent() == SpeechIntent.PERSUADE
                 || budget < 600 || snapshot.phase() != Phase.DAY_TALK || !snapshot.isAlive())
             return plan.line();
-        return llm.generate(BotHarness.dialoguePrompt(snapshot, plan), budget)
+        var ids = new PlayerIds(snapshot.roster());
+        return llm.generate(ids.prompt(BotHarness.dialoguePrompt(snapshot, plan)), budget)
+                .flatMap(ids::decode)
                 .flatMap(raw -> BotHarness.validateDialogue(raw, snapshot, plan)).orElse(plan.line());
     }
 }

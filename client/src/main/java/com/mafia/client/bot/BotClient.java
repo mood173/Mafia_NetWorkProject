@@ -33,6 +33,9 @@ public final class BotClient implements MessageListener, AutoCloseable {
     private String currentTurn = "";
     private BotDecisionEngine.Plan proposal;
     private String submittedLine;
+    private com.mafia.common.model.MatchRules rules = com.mafia.common.model.MatchRules.CLASSIC;
+    private String nominee = "";
+    private boolean timeResponded;
 
     private final String name;
     private final int roomId;
@@ -109,9 +112,27 @@ public final class BotClient implements MessageListener, AutoCloseable {
                     admission.countDown();
                 }
             }
+            case RULES -> rules=com.mafia.common.model.MatchRules.parse(message.field(0));
+            case TRIAL -> nominee=message.field(0);
+            case TIME_BALLOT -> {
+                var now=memory.snapshot();
+                if (!timeResponded && now.isAlive() && now.phase()==Phase.DAY_TALK
+                        && brain.wantsTime(message.field(0),now.remainingSeconds())) {
+                    timeResponded=true;
+                    String sign=message.field(0);
+                    worker.schedule(() -> {
+                        synchronized (connection) {
+                            if (memory.isStillInRevision(now.phaseRevision()) && memory.remainingMillis()>300)
+                                connection.send(Message.of(MessageType.TIME_BALLOT,sign));
+                        }
+                    },300+random.nextInt(700),TimeUnit.MILLISECONDS);
+                }
+            }
             case GAME_START -> {
                 memory.resetForNewGame();
                 brain = new BotDecisionEngine(random, speakScheduler.nextPersonality());
+                brain.configure(rules);
+                nominee="";
                 clearProposal();
             }
             case ROLE -> {
@@ -123,7 +144,10 @@ public final class BotClient implements MessageListener, AutoCloseable {
                 Phase next = Phase.valueOf(message.field(0));
                 clearProposal();
                 memory.onPhaseChange(next, parseSeconds(message.field(1)));
-                if (next == Phase.DAY_RESULT) brain.beginDay(memory.snapshot().day());
+                if (next == Phase.DAY_RESULT) {
+                    timeResponded=false;
+                    brain.beginDay(memory.snapshot().day());
+                }
             }
             case PLAYER_DIED -> memory.onDeath(message.field(0));
             case EVENT -> {
@@ -139,6 +163,8 @@ public final class BotClient implements MessageListener, AutoCloseable {
             case CHAT -> {
                 memory.onChat(message.field(0), message.field(1));
                 var s = memory.snapshot();
+                if (s.phase()==Phase.DEFENSE && !name.equals(nominee) && message.field(0).equals(nominee))
+                    brain.hearDefense(s,nominee,message.field(1));
                 if (s.phase() == Phase.DAY_TALK || s.phase() == Phase.VOTE) {
                     clearProposal();
                     brain.hear(s, message.field(0), message.field(1));
@@ -165,6 +191,7 @@ public final class BotClient implements MessageListener, AutoCloseable {
             case GAME_STATE -> handleGameState(message);
             case GAME_END -> {
                 memory.onPhaseChange(Phase.GAME_END, 0);
+                if (strategy.isLlmEnabled()) log("클라이언트 누적 " + GeminiClient.WINDOW.summary());
                 // 판이 끝나도 방에 남는다. 서버가 방을 대기 상태로 돌리므로 바로 다시 준비해 다음 판을 기다린다.
                 log("게임 종료 (" + message.field(0) + " 승리), 다시 준비 전송");
                 connection.send(Message.of(MessageType.READY, "true"));
@@ -236,6 +263,18 @@ public final class BotClient implements MessageListener, AutoCloseable {
         BotMemory.Snapshot snap = memory.snapshot();
         if (!snap.isAlive()) return;
         if (phase == Phase.NIGHT || phase == Phase.VOTE) scheduleAction(snap);
+        if ((phase==Phase.DEFENSE && name.equals(nominee))
+                || (phase==Phase.VERDICT && !name.equals(nominee))) {
+            long delay = Math.min(Math.max(0,memory.remainingMillis()-400), 650+random.nextInt(1350));
+            worker.schedule(() -> {
+                synchronized (connection) {
+                    if (!memory.isStillInRevision(snap.phaseRevision()) || memory.remainingMillis()<=0
+                            || !memory.markActedIfPending(snap.phaseRevision())) return;
+                    if (phase==Phase.DEFENSE) connection.send(Message.of(MessageType.CHAT,brain.defend(snap)));
+                    else connection.send(Message.of(MessageType.VERDICT,brain.convict(snap,nominee)?"YES":"NO"));
+                }
+            },delay,TimeUnit.MILLISECONDS);
+        }
     }
 
     private void scheduleAction(BotMemory.Snapshot snap) {
@@ -287,6 +326,7 @@ public final class BotClient implements MessageListener, AutoCloseable {
 
     private void sendAction(Message action) {
         if (action.type() == MessageType.VOTE) brain.voted(action.field(0));
+        if (action.type() == MessageType.MAFIA_ATTACK) brain.attacked(action.field(0));
         if (action.type() == MessageType.DOCTOR_HEAL)
             brain.protect(memory.snapshot().day() + 1, action.field(0));
         memory.recordSubmittedAction(action.type(), action.field(0));
