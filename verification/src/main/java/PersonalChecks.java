@@ -12,7 +12,7 @@ import com.mafia.server.net.Session;
 public final class PersonalChecks {
     static int checks;
     static void check(boolean ok,String label){checks++;if(!ok)throw new AssertionError(label);}
-    public static void main(String[] args){flow(); room(); night(); voting(); disconnect(); factory(); events(); roomEvents(); targetLeft(); skipPhase(); System.out.println("PASS personal checks: "+checks);}
+    public static void main(String[] args){flow(); room(); night(); voting(); disconnect(); factory(); events(); roomEvents(); targetLeft(); skipPhase(); teamChat(); System.out.println("PASS personal checks: "+checks);}
 
     static void flow() {
         StreamManager f = new StreamManager();
@@ -68,8 +68,9 @@ public final class PersonalChecks {
     }
     record Fixture(GameSession game,Channel channel,Clock clock){}
     static Fixture fixture(){return fixture(EventDirector.none());}
-    static Fixture fixture(EventDirector events){
-        Map<String,RoleAbility> roles=new LinkedHashMap<>();RoleName[] kinds={RoleName.MAFIA,RoleName.DOCTOR,RoleName.POLICE,RoleName.CITIZEN,RoleName.CITIZEN,RoleName.CITIZEN};
+    static Fixture fixture(EventDirector events){return fixture(events,new RoleName[]{RoleName.MAFIA,RoleName.DOCTOR,RoleName.POLICE,RoleName.CITIZEN,RoleName.CITIZEN,RoleName.CITIZEN});}
+    static Fixture fixture(EventDirector events,RoleName[] kinds){
+        Map<String,RoleAbility> roles=new LinkedHashMap<>();
         for(int i=0;i<6;i++)roles.put("ABCDEF".substring(i,i+1),new StubRole(kinds[i]));
         Channel channel=new Channel();Clock clock=new Clock();FakeCharacters character=new FakeCharacters();
         return new Fixture(new GameSession(channel,roles,character,clock,new PhaseTable(GameConfig.defaults()),new VoteCounter(),new WinChecker(),events),channel,clock); }
@@ -295,4 +296,32 @@ public final class PersonalChecks {
         h.game.onPlayerMessage("B",Message.of(MessageType.VOTE,"A"));h.game.onPlayerLeft("A");
         check(h.game.phase()==Phase.GAME_END&&rejections(h,"B").isEmpty(),"no retarget notice when the game ends");
     }
+    /** 밤 마피아 채팅과 사망자 채팅: 서버가 받을 사람만 골라 보낸다. */
+    static void teamChat(){
+        // 마피아 둘(A, B). 밤에 마피아 채팅은 살아 있는 마피아에게만 가고 방 전체 방송은 없다
+        Fixture f=fixture(EventDirector.none(),new RoleName[]{RoleName.MAFIA,RoleName.MAFIA,RoleName.POLICE,RoleName.DOCTOR,RoleName.CITIZEN,RoleName.CITIZEN});
+        f.game.start();check(f.game.phase()==Phase.NIGHT,"team chat starts at night");
+        int before=f.channel.all.size();
+        f.game.relayChat("A","D를 노리자");
+        Message mafia=Message.of(MessageType.TEAM_CHAT,"MAFIA","A","D를 노리자");
+        check(f.channel.own.get("A").contains(mafia)&&f.channel.own.get("B").contains(mafia),"night mafia chat reaches both mafia");
+        check(List.of("C","D","E","F").stream().noneMatch(p->f.channel.own.get(p).stream().anyMatch(m->m.type()==MessageType.TEAM_CHAT)),"night mafia chat never reaches citizens");
+        check(f.channel.all.size()==before,"night mafia chat is not broadcast");
+        check(refused(()->f.game.relayChat("C","나 경찰")),"a citizen cannot chat at night");
+        // 사망자 채팅: 죽은 사람끼리만. 산 사람(마피아 포함)에게는 가지 않는다
+        f.game.onPlayerLeft("E");f.game.onPlayerLeft("F");
+        f.game.relayChat("E","A가 마피아야");
+        Message dead=Message.of(MessageType.TEAM_CHAT,"DEAD","E","A가 마피아야");
+        check(f.channel.own.get("E").contains(dead)&&f.channel.own.get("F").contains(dead),"dead chat reaches the dead");
+        check(List.of("A","B","C","D").stream().noneMatch(p->f.channel.own.get(p).contains(dead)),"dead chat never reaches the living");
+        // 낮 토론에는 산 사람 채팅이 전체로 가고, 마피아도 전체 채팅만 한다
+        Fixture g=fixture();g.game.start();toVote(g);
+        g.game.relayChat("A","저는 시민입니다");
+        check(g.channel.all.contains(Message.of(MessageType.CHAT,"A","저는 시민입니다")),"day chat is broadcast");
+        check(g.channel.own.values().stream().flatMap(List::stream).noneMatch(m->m.type()==MessageType.TEAM_CHAT),"no mafia room during the day");
+        // 채팅 내용의 '|'는 마지막 필드에서 지켜진다
+        MessageCodec codec=new MessageCodec();Message bar=Message.of(MessageType.TEAM_CHAT,"MAFIA","A","a|b");
+        check(codec.decode(codec.encode(bar),Direction.SERVER_TO_CLIENT).equals(bar),"team chat keeps '|' in the text");
+    }
+
 }

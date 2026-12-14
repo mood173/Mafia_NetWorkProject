@@ -5,6 +5,7 @@ import com.mafia.client.stream.Scene;
 import com.mafia.common.protocol.*;
 import javax.swing.*;
 import java.awt.*;
+import com.mafia.client.ui.Theme;
 import java.io.IOException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.CancellationException;
@@ -36,8 +37,12 @@ public final class MainScene implements Scene {
     public MainScene(Connection connection) {
         this.connection=connection;
         GridBagConstraints c=new GridBagConstraints(); c.insets=new Insets(8,8,8,8); c.fill=GridBagConstraints.HORIZONTAL;
-        addRow("서버 주소",host,0,c); addRow("포트",port,1,c); addRow("닉네임",name,2,c);
-        c.gridy=3; c.gridx=0; c.gridwidth=2; panel.add(status,c); c.gridy=4; panel.add(enter,c);
+        // 맨 위 로고. 그림을 못 찾으면 글자 제목으로 대신한다.
+        ImageIcon logo=Theme.icon("logo",420);JLabel title=logo!=null?new JLabel(logo):Theme.heading("마피넷");
+        c.gridy=0; c.gridx=0; c.gridwidth=2; c.insets=new Insets(8,8,24,8); panel.add(title,c); c.gridwidth=1; c.insets=new Insets(8,8,8,8);
+        addRow("서버 주소",host,1,c); addRow("포트",port,2,c); addRow("닉네임",name,3,c);
+        status.setForeground(Theme.SUB); Theme.primary(enter);
+        c.gridy=4; c.gridx=0; c.gridwidth=2; panel.add(status,c); c.gridy=5; panel.add(enter,c);
         enter.addActionListener(e->enter()); name.addActionListener(e->enter());
         timeout=new Timer(8000,e->fail("응답 시간이 초과되었습니다. 다시 접속하세요."));
         timeout.setRepeats(false);

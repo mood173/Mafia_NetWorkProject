@@ -14,10 +14,12 @@ import javax.swing.*;
 public final class ClientMain {
     public static void main(String[] args){SwingUtilities.invokeLater(()->assemble(args));}
     private static void assemble(String[] args){
+        com.mafia.client.ui.Theme.apply(); // 어두운 테마를 화면을 만들기 전에 한 번 적용한다
         java.util.List<String> options=java.util.List.of(args);boolean demo=options.contains("--demo");
         SocketConnection socket=options.contains("--offline")?null:new SocketConnection(new MessageCodec(),SwingUtilities::invokeLater);
         Connection connection=socket==null?new OfflineConnection():new GameConnection(socket);
-        GameStream stream=new GameStream(new JFrame("마피넷"));
+        JFrame frame=new JFrame("마피넷");var logo=com.mafia.client.ui.Theme.icon("phase_night",64);if(logo!=null)frame.setIconImage(logo.getImage());
+        GameStream stream=new GameStream(frame);
         var scenes=stream.scenes();var state=stream.state();
         scenes.register(SceneId.MAIN,new MainScene(connection));
         scenes.register(SceneId.LOBBY,new LobbyScene(connection));

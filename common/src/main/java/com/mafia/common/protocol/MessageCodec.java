@@ -22,7 +22,7 @@ public final class MessageCodec {
             String f=message.field(i);
             if (f.indexOf('\n')>=0 || f.indexOf('\r')>=0)
                 throw new IllegalArgumentException("개행 불가");
-            if (f.contains("|") && !(message.type()==MessageType.CHAT && i==count-1))
+            if (f.contains("|") && !(message.type().keepsBarInLastField() && i==count-1))
                 throw new IllegalArgumentException("구분 문자 불가");
         }
         String line=message.type().name() + (count==0 ? "" : "|" + String.join("|",message.fields()));
@@ -44,7 +44,7 @@ public final class MessageCodec {
             return new Message(type,List.of());
         }
         if(head.length<2) throw new IllegalArgumentException("필드 누락");
-        String[] fields=head[1].split("\\|",type==MessageType.CHAT ? expected : -1);
+        String[] fields=head[1].split("\\|",type.keepsBarInLastField() ? expected : -1);
         if(fields.length!=expected) throw new IllegalArgumentException("필드 수 오류: "+type);
         return new Message(type,Arrays.asList(fields));
     }

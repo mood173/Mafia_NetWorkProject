@@ -169,8 +169,8 @@ public final class RoomService {
     }
 
     /**
-     * 방 채팅. 대기방과 게임 종료 뒤에는 누구나, 진행 중에는 GameSession 규칙
-     * (생존자, 낮 토론·투표 단계)을 따른다. 같은 방에만 방송한다.
+     * 방 채팅. 대기방과 게임 종료 뒤에는 누구나 방 전체에. 진행 중에는 GameSession이
+     * 받을 사람을 정한다 (낮 전체, 밤 마피아끼리, 사망자끼리).
      */
     public synchronized void discussion(Session from, Message message) {
         registry.of(from.name()).ifPresent(room -> room.discuss(from, message));
@@ -184,10 +184,13 @@ public final class RoomService {
         if (game != null) {
             synchronized (game) {
                 if (room.inProgress()) {
-                    if (!game.canChat(from.name()) || room.bots().contains(from))
+                    if (room.bots().contains(from))
                         throw new IllegalArgumentException("지금은 채팅할 수 없습니다");
-                    room.humanChat(from);
-                    room.broadcast(game.chatMessage(from.name(), text));
+                    // 받을 사람은 판이 정한다: 낮은 전체, 밤의 마피아는 마피아끼리, 사망자는 사망자끼리.
+                    // 봇 토론에는 전체 채팅만 알린다 (밤 마피아·사망자 대화는 봇이 보면 안 되는 내용).
+                    boolean everyone = game.canChat(from.name());
+                    game.relayChat(from.name(), text);
+                    if (everyone) room.humanChat(from);
                     return;
                 }
             }

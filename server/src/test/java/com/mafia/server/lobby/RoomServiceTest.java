@@ -210,7 +210,16 @@ final class RoomServiceTest {
         assertThrows(IllegalArgumentException.class, () -> rooms.chat(players.get(0), "가".repeat(501)));
 
         players.forEach(p -> rooms.ready(p, "true"));
-        assertThrows(IllegalArgumentException.class, () -> rooms.chat(players.get(0), "밤에 말하기"), "밤 채팅 불가");
+        // 밤에는 마피아가 아닌 사람의 채팅을 거절한다. 마피아는 마피아끼리만 대화한다(TEAM_CHAT).
+        FakeSession citizen = players.stream()
+                .filter(p -> !p.last(MessageType.ROLE).field(0).equals("MAFIA")).findFirst().orElseThrow();
+        assertThrows(IllegalArgumentException.class, () -> rooms.chat(citizen, "밤에 말하기"), "밤 채팅 불가");
+        FakeSession mafia = players.stream()
+                .filter(p -> p.last(MessageType.ROLE).field(0).equals("MAFIA")).findFirst().orElseThrow();
+        rooms.chat(mafia, "누구 노릴까");
+        assertFalse(mafia.all(MessageType.TEAM_CHAT).isEmpty(), "마피아는 밤에 마피아 채팅을 받는다");
+        assertTrue(citizen.all(MessageType.TEAM_CHAT).isEmpty(), "시민은 밤 마피아 채팅을 받지 않는다");
+        assertTrue(citizen.all(MessageType.CHAT).stream().noneMatch(m -> m.field(1).equals("누구 노릴까")), "방 전체로 새지 않는다");
     }
 
     /** 6명 전원 준비로 시작한 뒤 마피아가 나가 시민 승리로 끝난 방. 남은 5명을 돌려준다. */
