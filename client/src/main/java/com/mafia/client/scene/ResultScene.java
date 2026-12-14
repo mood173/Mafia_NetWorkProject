@@ -14,7 +14,7 @@ public final class ResultScene implements Scene {
     private final JTextArea roles=new JTextArea();private final ClientState state;
     public ResultScene(ClientState state,Connection connection){this(state,connection,null);}
     public ResultScene(ClientState state,Connection connection,Runnable onReturnToRoom){
-        this.state=state;roles.setEditable(false);panel.add(result,BorderLayout.NORTH);panel.add(new JScrollPane(roles));
+        this.state=state;roles.setEditable(false);roles.setLineWrap(true);roles.setWrapStyleWord(true);panel.add(result,BorderLayout.NORTH);panel.add(new JScrollPane(roles));
         JPanel buttons=new JPanel();
         if(onReturnToRoom!=null){
             JButton again=new JButton("대기방으로 돌아가기");

@@ -74,7 +74,6 @@ public final class GameScene implements Scene {
                     else if(rejection.isAbout(MessageType.VOTE,MessageType.VERDICT)) votes.unlockOnError();
                 }
             }
-            case TRIAL -> notice.append(m.field(0)+(state.phase()==Phase.DEFENSE?" 님만 발언할 수 있습니다.":" 님을 제외한 생존자 과반수가 찬성하면 처형됩니다.")+"\n");
             case TIME_BALLOT -> notice.append("토론 "+m.field(0)+"15초 요청 · "+m.field(1)+"표\n");
             case SYSTEM_CHAT -> notice.append(Words.notice(m.field(0))+"\n");
             case EVENT -> notice.append("[사건] "+m.field(1)+"\n");
@@ -89,5 +88,6 @@ public final class GameScene implements Scene {
             }
             default -> { }
         }
+        notice.setCaretPosition(notice.getDocument().getLength());
     }
 }

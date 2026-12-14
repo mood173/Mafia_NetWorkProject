@@ -87,7 +87,7 @@ public final class RoomScene implements Scene {
         title.setText("방 "+state.roomId()+" / "+state.roomName()+" / 방장 "+state.host()+(state.roomCode().isEmpty()?"":" / 코드 "+state.roomCode())+" / 사건 "+state.roomEvents()+"번");
         chat.roster(state);
         title.setText(title.getText()+" / "+(state.rules().dayFirst()?"낮 시작":"밤 시작")
-                +(state.rules().trial()?" · 변론 있음":" · 즉시 집행"));
+                +(state.rules().trial()?" · 최후변론 → 처형 찬반":" · 즉시 집행"));
         boolean host=state.host().equals(state.myName());
         configure.setEnabled(host);
         for(int i=0;i<events.length;i++){events[i].setSelected(i==state.roomEvents());events[i].setEnabled(host);}

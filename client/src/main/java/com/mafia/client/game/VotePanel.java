@@ -8,7 +8,7 @@ public final class VotePanel extends JPanel {
     private final JComboBox<String> target=new JComboBox<>();private final JButton vote=new JButton("투표"),abstain=new JButton("기권");
     private final ClientState state;
     private final Timer lockTimer = new Timer(0, e -> render());
-    private final JButton yes=new JButton("처형 찬성"), no=new JButton("반대");
+    private final JButton yes=new JButton("처형 찬성"), no=new JButton("처형 반대");
     private final JButton extend=new JButton("+15초"), shorten=new JButton("-15초");
     private boolean timeSent;
     private Phase lastPhase;
@@ -43,7 +43,8 @@ public final class VotePanel extends JPanel {
         yes.setVisible(verdict);no.setVisible(verdict);yes.setEnabled(judge);no.setEnabled(judge);
         boolean talk = state.phase()==Phase.DAY_TALK && state.amAlive();
         extend.setVisible(talk);shorten.setVisible(talk);
-        extend.setEnabled(!timeSent);shorten.setEnabled(!timeSent);
+        boolean canRequest=talk && !timeSent && !state.clockClosed();
+        extend.setEnabled(canRequest);shorten.setEnabled(canRequest);
         boolean visible = state.phase()==Phase.VOTE;
         vote.setVisible(visible);target.setVisible(visible);abstain.setVisible(visible);
         boolean change = state.rules().revote() && state.remainingSeconds()>5;

@@ -10,7 +10,10 @@ public final class ClientState {
     private long deadline;
     private int roomEvents;
     private com.mafia.common.model.MatchRules rules = com.mafia.common.model.MatchRules.CLASSIC;
-    private String nominee = "";
+    private String nominee = "", blockedHeal="";
+    private boolean clockClosed;
+    public String blockedHeal(){return blockedHeal;}
+    public boolean clockClosed(){return clockClosed;}
     private final List<String> history = new ArrayList<>();
     public com.mafia.common.model.MatchRules rules(){return rules;}
     public String nominee(){return nominee;}
@@ -32,6 +35,8 @@ public final class ClientState {
             }
             case ROOM_CODE -> roomCode=m.field(0);
             case RULES -> rules = com.mafia.common.model.MatchRules.parse(m.field(0));
+            case CLOCK_STATE -> clockClosed=Boolean.parseBoolean(m.field(0));
+            case HEAL_BLOCK -> blockedHeal=m.field(0);
             case TRIAL -> nominee=m.field(0);
             case HISTORY -> history.add(m.field(0));
             case ROOM_EVENTS -> roomEvents=Integer.parseInt(m.field(0));
@@ -61,9 +66,10 @@ public final class ClientState {
         if(duration<0) throw new IllegalArgumentException("음수 시간");
         if(next==Phase.NIGHT || next==Phase.GAME_END) todayEvent="";
         if(next!=Phase.DEFENSE && next!=Phase.VERDICT) nominee="";
+        if (next!=phase) clockClosed=false;
         phase=next; deadline=System.nanoTime()+duration*1_000_000_000L;
     }
-    private void clearGame() { history.clear(); nominee=""; myRole=""; participants.clear(); alive.clear(); phase=Phase.WAITING; deadline=0; winner=""; reveal=""; todayEvent=""; }
+    private void clearGame() { blockedHeal=""; clockClosed=false; history.clear(); nominee=""; myRole=""; participants.clear(); alive.clear(); phase=Phase.WAITING; deadline=0; winner=""; reveal=""; todayEvent=""; }
     private void clearRoom() { rules=com.mafia.common.model.MatchRules.CLASSIC; roomId=""; roomName=""; host=""; roomCode=""; roomEvents=0; ready.clear(); clearGame(); }
     public void reset() { myName=""; clearRoom(); }
     public String myName(){return myName;} public String myRole(){return myRole;}
