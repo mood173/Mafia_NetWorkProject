@@ -8,6 +8,7 @@ import com.mafia.client.game.Words;
 import com.mafia.common.protocol.*;
 import javax.swing.*;
 import java.awt.*;
+import com.mafia.client.ui.Theme;
 /**
  * 대기실 화면: 참가자와 준비 상태, 준비 버튼, 사건 횟수(방장만), 사건 종류 안내.
  * 사건 횟수를 고르면 요청만 보내고, 표시는 서버가 ROOM_EVENTS로 알려 준 값을 따른다.
@@ -31,7 +32,7 @@ public final class RoomScene implements Scene {
         this.state=state;
         chat = new ChatPanel(connection);
         chat.setBorder(BorderFactory.createTitledBorder("대기방 채팅"));
-        people.setEditable(false);
+        people.setEditable(false);people.setFont(Theme.font(Font.PLAIN,16));Theme.pad(people,8);Theme.primary(ready);title.setFont(Theme.font(Font.BOLD,18));title.setForeground(Theme.GOLD);status.setForeground(Theme.SUB);mode.setForeground(Theme.SUB);
         JButton leave=new JButton("로비로 나가기");JPanel buttons=new JPanel();buttons.add(ready);buttons.add(leave);
         if(addTestBots!=null){
             if (addTestBots instanceof RoomBotFiller filler) {
@@ -67,7 +68,7 @@ public final class RoomScene implements Scene {
         // 오른쪽: 어떤 사건이 뜰 수 있는지 안내. 종류와 순서는 서버가 무작위로 정한다.
         JTextArea guide=new JTextArea();guide.setEditable(false);guide.setLineWrap(true);guide.setWrapStyleWord(true);guide.setOpaque(false);
         guide.setText("아침마다 아래 사건 가운데 하나가 무작위로 뜹니다. 한 판에 몇 번 뜰지는 방장이 정합니다.\n\n"+String.join("\n\n",Words.EVENT_GUIDE));
-        JPanel events=new JPanel(new BorderLayout(0,6));events.add(new JLabel("사건 종류"),BorderLayout.NORTH);events.add(guide);
+        JPanel events=new JPanel(new BorderLayout(0,6));events.add(Theme.heading("사건 종류"),BorderLayout.NORTH);guide.setForeground(Theme.TEXT);events.add(guide);
         events.setPreferredSize(new Dimension(280,0));
         JPanel center = new JPanel(new BorderLayout(0, 8));
         people.setRows(CAPACITY + 1);
@@ -75,6 +76,7 @@ public final class RoomScene implements Scene {
         roster.setBorder(BorderFactory.createTitledBorder("참가자"));
         center.add(roster, BorderLayout.NORTH);
         center.add(chat);
+        Theme.pad(panel,12);
         panel.add(title, BorderLayout.NORTH);
         panel.add(center);
         panel.add(events, BorderLayout.EAST);
@@ -84,7 +86,7 @@ public final class RoomScene implements Scene {
         title.setText("방 "+state.roomId()+" / "+state.roomName()+" / 방장 "+state.host()+(state.roomCode().isEmpty()?"":" / 코드 "+state.roomCode())+" / 사건 "+state.roomEvents()+"번");
         boolean host=state.host().equals(state.myName());
         for(int i=0;i<events.length;i++){events[i].setSelected(i==state.roomEvents());events[i].setEnabled(host);}
-        people.setText("");state.ready().forEach((name,r)->people.append(name+" : "+(r?"준비 완료":"대기")+"\n"));
+        people.setText("");state.ready().forEach((name,r)->people.append((r?"●  ":"○  ")+name+"   "+(r?"준비 완료":"대기")+"\n"));
         ready.setText(state.ready().getOrDefault(state.myName(),false)?"준비 취소":"준비");
         if (state.ready().size() >= CAPACITY && adding) {
             adding = false;

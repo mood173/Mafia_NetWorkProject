@@ -4,6 +4,7 @@ import com.mafia.client.stream.Scene;
 import com.mafia.common.protocol.*;
 import javax.swing.*;
 import java.awt.*;
+import com.mafia.client.ui.Theme;
 
 /**
  * 로비 화면: 공개방 목록, 방 만들기, 공개방 입장, 입장 코드로 비공개방 입장.
@@ -37,9 +38,12 @@ public final class LobbyScene implements Scene {
         next.addActionListener(e -> request(page + 1));
         join.addActionListener(e->{int i=list.getSelectedIndex();if(i>=0&&i<roomIds.size())connection.send(Message.of(MessageType.JOIN_ROOM,roomIds.get(i)));});
         privateJoin.addActionListener(e->connection.send(Message.of(MessageType.JOIN_PRIVATE,code.getText().trim())));
+        Theme.primary(create);Theme.primary(join);list.setFixedCellHeight(38);list.setFont(Theme.font(Font.PLAIN,15));
         top.add(roomName);top.add(kind);top.add(create);top.add(refresh);top.add(join);
         JPanel bottom=new JPanel();bottom.add(prev);bottom.add(pages);bottom.add(next);bottom.add(new JLabel("입장 코드"));bottom.add(code);bottom.add(privateJoin);bottom.add(status);
-        panel.add(top,BorderLayout.NORTH);panel.add(new JScrollPane(list));panel.add(bottom,BorderLayout.SOUTH);
+        Theme.pad(panel,12);status.setForeground(Theme.ERROR);
+        JPanel head=new JPanel(new BorderLayout(0,6));head.add(Theme.heading("공개방 목록"),BorderLayout.SOUTH);head.add(top);
+        panel.add(head,BorderLayout.NORTH);panel.add(new JScrollPane(list));panel.add(bottom,BorderLayout.SOUTH);
     }
     public JComponent view(){return panel;}
     public void onEnter(){status.setText(" "); request(1);}
