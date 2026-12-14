@@ -127,6 +127,7 @@ public final class RoomService {
             exit(from);
             return;
         }
+        synchronized (ticket.game()) { room.pause(from); }
         client.reserve();
         Pending held = new Pending(client, ticket.game(), System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(graceMillis));
         pending.put(ticket.key(), held);

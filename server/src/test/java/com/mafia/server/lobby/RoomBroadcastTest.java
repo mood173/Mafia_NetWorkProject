@@ -12,6 +12,24 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Room은 RoomChannel(참가자 목록과 송신)만 맡는다. 단계 내용을 보고 메시지를 덧붙이지 않는다. */
 final class RoomBroadcastTest {
 
+    @Test void reconnectReplaysOnlyIntendedMessagesOnce() {
+        var room=new RoomRegistry(new Random(1)).create("test",false);
+        var a=new RoomServiceTest.FakeSession("a");
+        var b=new RoomServiceTest.FakeSession("b");
+        room.add(a);room.add(b);
+        room.pause(a);
+        var finding=Message.of(MessageType.POLICE_RESULT,"b","true");
+        var chat=Message.of(MessageType.CHAT,"b","안녕");
+        room.send("a",finding);
+        room.send("b",Message.of(MessageType.SYSTEM_CHAT,"개인 단서"));
+        room.broadcast(chat);
+        var back=new RoomServiceTest.FakeSession("a");
+        room.replace(a,back);
+        assertTrue(a.inbox.isEmpty());
+        assertFalse(b.inbox.contains(finding));
+        assertEquals(List.of(finding,chat),back.inbox.subList(1,back.inbox.size()));
+    }
+
     @Test
     void broadcastDeliversExactlyWhatGameSessionSent() {
         Room room = new RoomRegistry(new Random(1)).create("테스트방", false);
