@@ -15,7 +15,7 @@ public final class ResultScene implements Scene {
     private final JTextArea roles=new JTextArea();private final ClientState state;
     public ResultScene(ClientState state,Connection connection){this(state,connection,null);}
     public ResultScene(ClientState state,Connection connection,Runnable onReturnToRoom){
-        this.state=state;roles.setEditable(false);roles.setFont(Theme.font(Font.PLAIN,16));Theme.pad(roles,10);Theme.pad(panel,16);
+        this.state=state;roles.setEditable(false);roles.setLineWrap(true);roles.setWrapStyleWord(true);roles.setFont(Theme.font(Font.PLAIN,16));Theme.pad(roles,10);Theme.pad(panel,16);
         result.setFont(Theme.font(Font.BOLD,30));result.setHorizontalAlignment(SwingConstants.CENTER);result.setHorizontalTextPosition(SwingConstants.CENTER);result.setVerticalTextPosition(SwingConstants.BOTTOM);result.setBorder(BorderFactory.createEmptyBorder(8,0,16,0));
         panel.add(result,BorderLayout.NORTH);panel.add(new JScrollPane(roles));
         JPanel buttons=new JPanel();
@@ -37,7 +37,12 @@ public final class ResultScene implements Scene {
         if(!state.reveal().isEmpty())for(String entry:state.reveal().split(",")){
             String[] pair=entry.split(":",2);lines.append(pair[0]).append(" : ").append(pair.length==2?Words.role(pair[1]):"").append("\n");
         }
+        if(!state.history().isEmpty()) {
+            lines.append("\n── 게임 타임라인 ──\n");
+            state.history().forEach(line -> lines.append(line).append('\n'));
+        }
         roles.setText(lines.toString());
+        roles.setCaretPosition(0);
     }
     public void onMessage(Message message){render();}
 }

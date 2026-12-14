@@ -63,24 +63,89 @@ final class LlmBotStrategy {
         }
 
         MessageType type = typeOpt.get();
-        String prompt = context + "\n" + BotHarness.buildActionPrompt(snapshot, type, validTargets);
-        long timeoutMs = Math.min(remainingMs - 800, snapshot.isStorm() ? STORM_TIMEOUT_MS : NORMAL_TIMEOUT_MS);
-        Optional<String> raw = llm.generate(prompt, timeoutMs);
-        if (raw.isPresent()) {
-            Optional<String> validated = BotHarness.validateTarget(raw.get(), validTargets, snapshot.roster());
-            if (validated.isPresent()) {
-                return Optional.of(Message.of(type, validated.get()));
-            }
-        }
-        return context.isBlank() ? randomAction(snapshot) : Optional.empty();
+        long timeout=Math.min(remainingMs-800,snapshot.isStorm()?STORM_TIMEOUT_MS:NORMAL_TIMEOUT_MS);
+        var result=query(snapshot,"ACTION",context,validTargets,"",timeout)
+                .map(ModelTurn.Decision::action).filter(validTargets::contains)
+                .map(target -> Message.of(type,target));
+        trace(snapshot,"ACTION",result.isPresent()?"MODEL":"LOCAL_INVALID_OR_EMPTY");
+        return result.isEmpty() && context.isBlank() ? randomAction(snapshot) : result;
     }
 
-    String dialogue(BotMemory.Snapshot snapshot, BotDecisionEngine.Plan plan, long budget) {
-        // 조사 결과와 공개 약속은 모델이 사실 관계를 바꾸지 못하게 고정한다.
-        if (!llm.isConfigured() || plan.claim() || plan.line().startsWith("그때 말한 건") || plan.intent() == SpeechIntent.PERSUADE
-                || budget < 600 || snapshot.phase() != Phase.DAY_TALK || !snapshot.isAlive())
-            return plan.line();
-        return llm.generate(BotHarness.dialoguePrompt(snapshot, plan), budget)
-                .flatMap(raw -> BotHarness.validateDialogue(raw, snapshot, plan)).orElse(plan.line());
+    private Optional<ModelTurn.Decision> query(BotMemory.Snapshot s,String task,String context,
+                                               List<String> options,String report,long budget) {
+        if (!isLlmEnabled() || budget<500) return Optional.empty();
+        String prompt=ModelTurn.prompt(s,task,context,options,report);
+        long start=System.nanoTime();
+        var raw=llm.generate(prompt,budget);
+        var decision=raw.flatMap(v -> ModelTurn.parse(s,v));
+        trace(s,task,(raw.isEmpty()?"EMPTY":decision.isEmpty()?"INVALID_JSON":"RESPONSE")
+                +" rows="+s.history().size()+" chars="+prompt.length()+" ms="+(System.nanoTime()-start)/1_000_000);
+        return decision;
+    }
+
+    private void trace(BotMemory.Snapshot s,String task,String outcome) {
+        if (isLlmEnabled()) System.out.println("[봇 "+s.name()+"] "+task+" "+outcome);
+    }
+
+    Optional<String> defense(BotMemory.Snapshot s,String draft,String context,long budget) {
+        var result=query(s,"DEFENSE",context,List.of(),draft,budget).map(ModelTurn.Decision::message)
+                .filter(FactGuard::safeAppeal).filter(line -> ClaimTracker.references(line,s.roster()).isEmpty())
+                .filter(line -> !draft.contains(line)).map(line -> draft+" "+line)
+                .filter(line -> line.length()<=100 && BotHarness.validateChat(line,s).isPresent());
+        trace(s,"DEFENSE",result.isPresent()?"MODEL":"LOCAL");
+        return result;
+    }
+
+    Optional<Boolean> verdict(BotMemory.Snapshot s,String who,String context,boolean local,long budget) {
+        var result=query(s,"VERDICT",context+" / 후보 "+who+" / 기존 판단 "+(local?"YES":"NO"),List.of(who),"",budget)
+                .map(ModelTurn.Decision::verdict).filter(v -> v.equals("YES") || v.equals("NO")).map("YES"::equals);
+        trace(s,"VERDICT",result.isPresent()?"MODEL":"LOCAL");
+        return result;
+    }
+
+    record Choice(BotDecisionEngine.Plan plan,String vote,String note,String source) {
+        static Choice local(BotDecisionEngine.Plan plan,String reason){return new Choice(plan,"","",reason);}
+    }
+
+    Choice choose(BotMemory.Snapshot s,BotDecisionEngine.Plan fallback,String report,long budget) {
+        if (!isLlmEnabled() || budget<600 || s.phase()!=Phase.DAY_TALK || !s.isAlive())
+            return Choice.local(fallback,"LOCAL_OFFLINE_OR_TIME");
+        var options=s.alive().stream().filter(n -> !n.equals(s.name())).toList();
+        var reply=query(s,"TALK",fallback.context(),options,report,budget);
+        if (reply.isEmpty()) return Choice.local(fallback,"LOCAL_NO_RESPONSE");
+        var d=reply.get();
+        if (!d.speak()) return Choice.local(new BotDecisionEngine.Plan(SpeechIntent.STAY_SILENT,"",0,"",""),"MODEL_SILENT");
+        SpeechIntent intent;
+        try { intent=SpeechIntent.valueOf(d.intent()); }
+        catch (IllegalArgumentException e) { return Choice.local(fallback,"LOCAL_INTENT"); }
+        boolean claim=d.message().contains("{REPORT}");
+        String body=d.message().replace("{REPORT}","").strip();
+        boolean literalHeal=!HealClaims.target(s.name(),body,s.roster()).isEmpty();
+        // 보호 결과는 실제 선택 또는 사칭 전략에 고정된 대상으로 한 번만 공개한다.
+        if (literalHeal && (!claim || report.isEmpty() || !report.contains("의사")))
+            return Choice.local(fallback,"LOCAL_UNVERIFIED_HEAL");
+        // 결과 문구가 이미 직업을 밝히므로, 본문이 직업을 다시 말하거나 문장 중간에 결과를 끼우면 결과만 보낸다.
+        String message=d.message().strip();
+        boolean awkward=claim && (body.replace(" ","").matches(".*(경찰|의사)(이야|야|인데|임|이고|이라|라서).*")
+                || !(message.startsWith("{REPORT}") || message.endsWith("{REPORT}")));
+        String template=literalHeal || awkward ? "{REPORT}" : d.message();
+        String line=template.replace("{REPORT}",report);
+        String target=d.target();
+        if (claim) intent=s.role().equals("MAFIA")?SpeechIntent.FAKE_CLAIM:SpeechIntent.CLAIM_ROLE;
+        var plan=new BotDecisionEngine.Plan(intent,target,fallback.score(),line,fallback.context());
+        if (intent==SpeechIntent.STAY_SILENT || (!d.vote().isEmpty() && !options.contains(d.vote()))
+                || (!target.isEmpty() && !options.contains(target))
+                || (plan.commitsVote() && (target.isEmpty() || !target.equals(d.vote()) || !ClaimTracker.references(line,s.roster()).contains(target)))
+                || (plan.claim() && (!claim || report.isEmpty() || d.message().indexOf("{REPORT}")!=d.message().lastIndexOf("{REPORT}")))
+                || FactGuard.instruction(d.message()) || !FactGuard.allowed(s,template,fallback.context())
+                || line.length()>70 || BotHarness.validateChat(line,s).filter(line::equals).isEmpty()
+                || s.recentChats().stream().anyMatch(old -> old.endsWith("]: "+line)))
+            return Choice.local(fallback,"LOCAL_VALIDATION");
+        String note=d.note().length()<=55 && !FactGuard.instruction(d.note()) ? d.note() : "";
+        return new Choice(plan,d.vote(),note,"MODEL");
+    }
+
+    String dialogue(BotMemory.Snapshot snapshot,BotDecisionEngine.Plan plan,long budget) {
+        return choose(snapshot,plan,plan.claim()?plan.line():"",budget).plan().line();
     }
 }

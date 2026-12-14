@@ -40,7 +40,7 @@ final class BotIntegrationTest {
         RoomService rooms = new RoomService(config, new GameSessionFactory(config, DemoRole.catalog(),
                 DemoCharacterService::new, RoomServiceTest.FROZEN, new Random()), new RoomRegistry(new Random()));
         server = new GameServer("127.0.0.1", 0, new MessageCodec(),
-                ServerMain.router(sessions, rooms), sessions, rooms::disconnected);
+                ServerMain.router(sessions, rooms, true), sessions, rooms::disconnected);
         accept.submit(() -> { try { server.start(); } catch (IOException e) { throw new UncheckedIOException(e); } });
     }
 
@@ -67,6 +67,41 @@ final class BotIntegrationTest {
         List<BotClient> bots = BotRunner.start("127.0.0.1", server.port(), roomId, count);
         opened.addAll(bots);
         return bots;
+    }
+
+    @Test
+    void realBotsDefendAndJudgeThroughTheServer() throws Exception {
+        var host=player("host");
+        host.send(MessageType.CREATE_ROOM, "trial", "PUBLIC");
+        host.awaitState("host:false");
+        assertEquals(com.mafia.common.model.MatchRules.DEFAULT.encode(),
+                host.await(MessageType.RULES, m -> true).field(0));
+        // 첫 밤에 후보가 죽지 않도록 낮부터 시작한다.
+        host.send(MessageType.RULES,"11000,0,0,0,15,10,1");
+        host.await(MessageType.RULES, m -> m.field(0).startsWith("11"));
+        var humans=List.of(host,player("A"),player("B"),player("C"));
+        for (var c:humans.subList(1,4)) {
+            c.send(MessageType.JOIN_ROOM,"1");
+            c.await(MessageType.RULES, m -> m.field(0).startsWith("11"));
+        }
+        bots(1,2);
+        host.await(MessageType.ROOM_STATE,BotIntegrationTest::sixWithReadyBots);
+        for (var c:humans) c.send(MessageType.READY,"true");
+        for (String stage:List.of("DAY_RESULT","DAY_TALK")) {
+            host.await(MessageType.GAME_STATE,m -> m.field(0).equals(stage));
+            host.send(MessageType.SKIP_PHASE);
+        }
+        host.await(MessageType.GAME_STATE,m -> m.field(0).equals("VOTE"));
+        for (var c:humans) c.send(MessageType.VOTE,"1-1");
+        host.await(MessageType.TRIAL,m -> m.field(0).equals("1-1"));
+        host.await(MessageType.GAME_STATE,m -> m.field(0).equals("DEFENSE"));
+        host.await(MessageType.CHAT,m -> m.field(0).equals("1-1") && !m.field(1).isBlank());
+        host.send(MessageType.SKIP_PHASE);
+        host.await(MessageType.GAME_STATE,m -> m.field(0).equals("VERDICT"));
+        for (var c:humans) c.send(MessageType.VERDICT,"NO");
+        // 시계가 정지한 서버이므로 나머지 봇 한 명의 표가 실제로 도착해야 끝난다.
+        host.await(MessageType.SYSTEM_CHAT,m -> m.field(0).contains("부결") && m.field(0).contains("미투표 0"));
+        assertEquals("",host.await(MessageType.VOTE_RESULT,m -> true).field(0));
     }
 
     @Test

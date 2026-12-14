@@ -16,6 +16,7 @@ import com.mafia.client.ui.Theme;
 public final class RoomScene implements Scene {
     private final ClientState state;
     private final ChatPanel chat;
+    private final JButton configure=new JButton("게임 규칙");
     private boolean adding;
     private final JLabel mode = new JLabel();
     private final JPanel panel=new JPanel(new BorderLayout(10,10));
@@ -57,6 +58,8 @@ public final class RoomScene implements Scene {
             String count=Integer.toString(i);events[i]=new JRadioButton(count);group.add(events[i]);buttons.add(events[i]);
             events[i].addActionListener(e->connection.send(Message.of(MessageType.ROOM_EVENTS,count)));
         }
+        configure.addActionListener(e -> RuleDialog.open(panel,state.rules(),connection));
+        buttons.add(configure);
         JPanel footer = new JPanel(new BorderLayout());
         JPanel info = new JPanel();
         info.add(status);
@@ -84,7 +87,11 @@ public final class RoomScene implements Scene {
     }
     private void render(){
         title.setText("방 "+state.roomId()+" / "+state.roomName()+" / 방장 "+state.host()+(state.roomCode().isEmpty()?"":" / 코드 "+state.roomCode())+" / 사건 "+state.roomEvents()+"번");
+        chat.roster(state);
+        title.setText(title.getText()+" / "+(state.rules().dayFirst()?"낮 시작":"밤 시작")
+                +(state.rules().trial()?" · 최후변론 → 처형 찬반":" · 즉시 집행"));
         boolean host=state.host().equals(state.myName());
+        configure.setEnabled(host);
         for(int i=0;i<events.length;i++){events[i].setSelected(i==state.roomEvents());events[i].setEnabled(host);}
         people.setText("");state.ready().forEach((name,r)->people.append((r?"●  ":"○  ")+name+"   "+(r?"준비 완료":"대기")+"\n"));
         ready.setText(state.ready().getOrDefault(state.myName(),false)?"준비 취소":"준비");
