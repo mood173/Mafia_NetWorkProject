@@ -2,8 +2,8 @@ package com.mafia.client.stream;
 
 import StreamSystem.AppStream;
 import StreamSystem.StreamManager;
-import com.mafia.client.demo.DemoAbilityPanel;
-import com.mafia.client.demo.DemoChatPanel;
+import com.mafia.client.ui.AbilityPanel;
+import com.mafia.client.ui.ChatPanel;
 import com.mafia.client.game.PhaseBanner;
 import com.mafia.client.game.VotePanel;
 import com.mafia.client.net.Connection;
@@ -66,7 +66,7 @@ final class ActionButtonsOncePerPhaseTest {
         SwingUtilities.invokeAndWait(() -> {
             ClientState state = inGame("POLICE");
             phase(state, "NIGHT");
-            DemoAbilityPanel panel = new DemoAbilityPanel(state, capture);
+            AbilityPanel panel = new AbilityPanel(state, capture);
             panel.render();
             JButton use = button(panel, "밤 능력 선택");
             assertTrue(use.isEnabled());
@@ -124,9 +124,9 @@ final class ActionButtonsOncePerPhaseTest {
         SwingUtilities.invokeAndWait(() -> {
             ClientState state = inGame("MAFIA");
             phase(state, "NIGHT");
-            DemoAbilityPanel ability = new DemoAbilityPanel(state, capture);
+            AbilityPanel ability = new AbilityPanel(state, capture);
             VotePanel votePanel = new VotePanel(state, capture);
-            GameScene scene = new GameScene(state, capture, new PhaseBanner(state), votePanel, ability, new DemoChatPanel(capture));
+            GameScene scene = new GameScene(state, capture, new PhaseBanner(state), votePanel, ability, new ChatPanel(capture));
             scene.onEnter();
 
             // 밤 능력 거절(ERROR) 시 버튼 잠금 해제 확인

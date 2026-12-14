@@ -5,6 +5,11 @@ subprojects {
     group = 'com.mafia'
     version = '1.0.0'
 
+    tasks.withType(Test).configureEach {
+        // 테스트 중에는 로컬 API 키가 있어도 외부로 요청하지 않는다.
+        systemProperty 'mafia.disableGemini', 'true'
+    }
+
     repositories {
         mavenCentral()
     }

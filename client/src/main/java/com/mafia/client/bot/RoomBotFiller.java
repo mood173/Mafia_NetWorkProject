@@ -15,10 +15,19 @@ import java.util.Set;
  * 대기방의 "테스트 봇 추가" 버튼용: 빈자리 수만큼 테스트 봇을 실제 TCP로 접속시킨다.
  * 봇은 누른 클라이언트 프로세스 안에서 돌며, 그 클라이언트가 종료되면 함께 끊긴다.
  */
-public final class RoomBotFiller {
-    public static final int ROOM_CAPACITY = 6;
+public final class RoomBotFiller implements Runnable, AutoCloseable {
+    public static final int ROOM_CAPACITY = com.mafia.common.model.RoomRules.CAPACITY;
 
-    private RoomBotFiller() {
+    private final SocketConnection connection;
+    private final ClientState state;
+    private final List<BotClient> owned = new ArrayList<>();
+    private int generation;
+    private boolean busy;
+    private java.util.function.Consumer<String> feedback = message -> {};
+
+    public RoomBotFiller(SocketConnection connection, ClientState state) {
+        this.connection = connection;
+        this.state = state;
     }
 
     /**
@@ -44,24 +53,60 @@ public final class RoomBotFiller {
         return bots;
     }
 
-    /** 버튼 동작: 화면 스레드에서 현재 방 정보를 읽고, 접속은 백그라운드에서 한다. */
-    public static Runnable forRoom(SocketConnection connection, ClientState state) {
-        return () -> {
-            InetSocketAddress server = connection.remoteAddress();
-            if (server == null || state.roomId().isEmpty()) return;
-            int roomId = Integer.parseInt(state.roomId());
-            String code = state.roomCode();
-            List<String> members = List.copyOf(state.ready().keySet());
-            Thread worker = new Thread(() -> {
-                try {
-                    fill(server.getHostString(), server.getPort(), roomId, code, members);
-                } catch (IOException | RuntimeException e) {
-                    SwingUtilities.invokeLater(() ->
-                            JOptionPane.showMessageDialog(null, "테스트 봇 접속 실패: " + e.getMessage()));
+    public void onFinished(java.util.function.Consumer<String> listener) {
+        feedback = listener;
+    }
+
+    public String mode() {
+        return GeminiClient.hasApiKey() ? "Gemini 설정됨 · 실패 시 로컬 추리" : "로컬 추리 · API 키 없음";
+    }
+
+    // UI 상태와 소유 목록은 EDT에서만 변경한다. 접속 중 퇴장한 경우 늦게 도착한 봇도 닫는다.
+    @Override public void run() {
+        if (busy) return;
+        InetSocketAddress server = connection.remoteAddress();
+        if (server == null || state.roomId().isEmpty()) {
+            feedback.accept("서버 연결을 확인하세요.");
+            return;
+        }
+        busy = true;
+        int token = generation;
+        int roomId = Integer.parseInt(state.roomId());
+        String code = state.roomCode();
+        List<String> members = List.copyOf(state.ready().keySet());
+        Thread worker = new Thread(() -> {
+            List<BotClient> created = List.of();
+            boolean success = false;
+            try {
+                created = fill(server.getHostString(), server.getPort(), roomId, code, members);
+                for (BotClient bot : created) {
+                    if (!bot.awaitAdmission(5000)) throw new IOException("입장 실패");
                 }
-            }, "test-bot-filler");
-            worker.setDaemon(true);
-            worker.start();
-        };
+                success = true;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (IOException | RuntimeException e) {
+                System.err.println("봇 추가 실패: " + e.getMessage());
+            } finally {
+                List<BotClient> batch = created;
+                boolean admitted = success;
+                SwingUtilities.invokeLater(() -> {
+                    if (token != generation || !admitted) batch.forEach(BotClient::close);
+                    if (token != generation) return;
+                    busy = false;
+                    if (admitted) owned.addAll(batch);
+                    feedback.accept(admitted ? "" : "봇 입장 실패 · 인원과 닉네임을 확인하세요.");
+                });
+            }
+        }, "test-bot-filler");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    @Override public void close() {
+        generation++;
+        busy = false;
+        owned.forEach(BotClient::close);
+        owned.clear();
     }
 }

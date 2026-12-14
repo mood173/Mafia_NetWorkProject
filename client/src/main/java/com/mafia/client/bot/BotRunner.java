@@ -10,7 +10,7 @@ import java.util.List;
  */
 public final class BotRunner {
     private static final int DEFAULT_COUNT = 4;
-    private static final int MAX_COUNT = 5;
+    private static final int MAX_COUNT = com.mafia.common.model.RoomRules.CAPACITY - 1;
 
     private BotRunner() {
     }
