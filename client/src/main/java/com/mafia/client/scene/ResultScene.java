@@ -31,7 +31,12 @@ public final class ResultScene implements Scene {
         if(!state.reveal().isEmpty())for(String entry:state.reveal().split(",")){
             String[] pair=entry.split(":",2);lines.append(pair[0]).append(" : ").append(pair.length==2?Words.role(pair[1]):"").append("\n");
         }
+        if(!state.history().isEmpty()) {
+            lines.append("\n── 게임 타임라인 ──\n");
+            state.history().forEach(line -> lines.append(line).append('\n'));
+        }
         roles.setText(lines.toString());
+        roles.setCaretPosition(0);
     }
     public void onMessage(Message message){render();}
 }

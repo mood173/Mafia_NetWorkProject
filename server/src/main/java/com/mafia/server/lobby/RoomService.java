@@ -1,6 +1,7 @@
 package com.mafia.server.lobby;
 
 import com.mafia.common.protocol.Message;
+import com.mafia.common.model.Phase;
 import com.mafia.common.protocol.MessageType;
 import com.mafia.server.engine.GameConfig;
 import com.mafia.server.game.GameEventHandler;
@@ -164,6 +165,7 @@ public final class RoomService {
             room.replace(held.old(), current);
             grant(current, held.game());
             current.send(room.state());
+            current.send(room.settings());
             held.game().restore(current.name());
         }
     }
@@ -184,9 +186,14 @@ public final class RoomService {
         if (game != null) {
             synchronized (game) {
                 if (room.inProgress()) {
-                    if (!game.canChat(from.name()) || room.bots().contains(from))
+                    if (!game.alive().contains(from.name()) && room.rules.ghosts()) {
+                        for (String player : room.players()) if (!game.alive().contains(player))
+                            room.send(player, Message.of(MessageType.CHAT, "[관전] " + from.name(), text));
+                        return;
+                    }
+                    if (!game.canChat(from.name()) || (room.bots().contains(from) && game.phase() != Phase.DEFENSE))
                         throw new IllegalArgumentException("지금은 채팅할 수 없습니다");
-                    room.humanChat(from);
+                    if (game.phase() == Phase.DAY_TALK) room.humanChat(from);
                     room.broadcast(game.chatMessage(from.name(), text));
                     return;
                 }
@@ -204,12 +211,22 @@ public final class RoomService {
         room.broadcast(room.state());
         if (room.size() == config.roomCapacity() && room.allReady()) {
             GameSession game = games.create(room, room.eventCount());
+            game.configure(room.rules);
             room.startGame(game);
             game.start();
         }
     }
 
     /** 방장이 대기방에서 한 판의 사건 횟수를 정한다. 방 전체에 알린다. */
+    public synchronized void rules(Session from, String wire) {
+        Room room = roomOf(from);
+        room.resetIfFinished();
+        if (room.game() != null || !room.host().equals(from.name()))
+            throw new IllegalArgumentException("대기 중인 방장만 규칙을 바꿀 수 있습니다");
+        room.rules = com.mafia.common.model.MatchRules.parse(wire);
+        room.broadcast(room.settings());
+    }
+
     public synchronized void events(Session from, String value) {
         Room room = roomOf(from);
         room.resetIfFinished();
@@ -257,6 +274,7 @@ public final class RoomService {
         room.broadcast(Message.of(MessageType.PLAYER_JOIN, player.name()));
         room.broadcast(room.state());
         // 늦게 들어온 사람도 방장이 정해 둔 사건 횟수를 알게 한다. 0이면 기본값이라 보내지 않는다.
+        if (!room.rules.equals(com.mafia.common.model.MatchRules.CLASSIC)) player.send(room.settings());
         if (room.eventCount() > 0) player.send(room.events());
     }
 

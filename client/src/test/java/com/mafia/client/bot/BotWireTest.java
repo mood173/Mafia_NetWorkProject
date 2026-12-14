@@ -62,6 +62,25 @@ class BotWireTest {
         }
     }
 
+    @Test void speaksOnlyForOwnDefenseAndJudgesAnotherNominee() throws Exception {
+        try (Peer p = new Peer(new SlowLlm())) {
+            p.output.println("TRIAL|1-1");
+            p.output.println("GAME_STATE|DEFENSE|1-1,A,B|10");
+            assertTrue(p.input.readLine().matches("CHAT[|].+"));
+            p.output.println("TRIAL|1-1");
+            p.output.println("GAME_STATE|VERDICT|1-1,A,B|5");
+            p.noMoreActions();
+            p.peer.setSoTimeout(5000);
+            p.output.println("TRIAL|B");
+            p.output.println("GAME_STATE|DEFENSE|1-1,A,B|10");
+            p.output.println("CHAT|B|나는 시민이야");
+            p.output.println("TRIAL|B");
+            p.output.println("GAME_STATE|VERDICT|1-1,A,B|5");
+            assertTrue(p.input.readLine().matches("VERDICT[|](YES|NO)"));
+            p.noMoreActions();
+        }
+    }
+
     @Test void retargetsOnlyOnceForDepartedNightAndVoteTargets() throws Exception {
         for (String phase : List.of("NIGHT", "VOTE")) {
             var llm = new SlowLlm();

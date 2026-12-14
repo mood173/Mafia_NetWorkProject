@@ -61,7 +61,7 @@ public final class GameScene implements Scene {
             case RESUME -> {
                 boolean submitted = Boolean.parseBoolean(m.field(0));
                 abilities.restore(state.phase() == Phase.NIGHT && submitted);
-                votes.restore(state.phase() == Phase.VOTE && submitted);
+                votes.restore((state.phase() == Phase.VOTE || state.phase()==Phase.VERDICT) && submitted);
                 notice.append("재접속 완료 · 현재 단계와 제출 상태를 복구했습니다.\n");
             }
             case ERROR -> {
@@ -71,9 +71,11 @@ public final class GameScene implements Scene {
                 // 이미 받아들여진 행동을 또 보낸 거절(ALREADY_DONE)이면 잠금을 그대로 둔다.
                 if(rejection.code()!=RejectCode.ALREADY_DONE){
                     if(rejection.isAbout(MessageType.MAFIA_ATTACK,MessageType.DOCTOR_HEAL,MessageType.POLICE_CHECK)) abilities.unlockOnError();
-                    else if(rejection.isAbout(MessageType.VOTE)) votes.unlockOnError();
+                    else if(rejection.isAbout(MessageType.VOTE,MessageType.VERDICT)) votes.unlockOnError();
                 }
             }
+            case TRIAL -> notice.append(m.field(0)+(state.phase()==Phase.DEFENSE?" 님만 발언할 수 있습니다.":" 님을 제외한 생존자 과반수가 찬성하면 처형됩니다.")+"\n");
+            case TIME_BALLOT -> notice.append("토론 "+m.field(0)+"15초 요청 · "+m.field(1)+"표\n");
             case SYSTEM_CHAT -> notice.append(Words.notice(m.field(0))+"\n");
             case EVENT -> notice.append("[사건] "+m.field(1)+"\n");
             case VOTE_CAST -> notice.append("공개 투표: "+m.field(0)+" → "+(m.field(1).isEmpty()?"기권":m.field(1))+"\n");

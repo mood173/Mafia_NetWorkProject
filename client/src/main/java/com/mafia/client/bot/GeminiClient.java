@@ -23,6 +23,7 @@ final class GeminiClient implements LlmTextGenerator {
     private static final String ENDPOINT_TEMPLATE =
             "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent";
 
+    static final RequestWindow WINDOW = new RequestWindow(Integer.getInteger("mafia.maxRpm", 12));
     private final String apiKey;
     private final String model;
     private final HttpClient http;
@@ -92,6 +93,7 @@ final class GeminiClient implements LlmTextGenerator {
             return Optional.empty();
         }
         try {
+            if (!WINDOW.acquire(System.currentTimeMillis())) return Optional.empty();
             String body = buildRequestJson(prompt);
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(String.format(ENDPOINT_TEMPLATE, model)))
@@ -101,6 +103,11 @@ final class GeminiClient implements LlmTextGenerator {
                     .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                     .build();
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() == 429) {
+                long retry = response.headers().firstValue("Retry-After")
+                        .filter(s -> s.matches("[0-9]{1,8}")).map(Long::parseLong).orElse(60L);
+                WINDOW.throttle(System.currentTimeMillis(),retry);
+            }
             if (response.statusCode() != 200) {
                 System.err.println("[GeminiClient] 호출 실패 (model=" + model + ", HTTP " + response.statusCode() + ")");
                 return Optional.empty();
