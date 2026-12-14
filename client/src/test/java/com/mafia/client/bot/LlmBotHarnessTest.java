@@ -69,7 +69,7 @@ final class LlmBotHarnessTest {
         memory.onEvent("STORM", "폭풍: 오늘 토론 시간이 절반으로 줄어듭니다.");
         memory.onGameState(Phase.VOTE, List.of("1-1", "userA", "userB"), 20);
 
-        StubLlm llm = new StubLlm(true, "userB");
+        StubLlm llm = new StubLlm(true, "{\"speak\":false,\"action\":\"〈P3〉\"}");
         LlmBotStrategy strategy = new LlmBotStrategy(llm, new RandomBotStrategy(new Random(1)));
 
         Message result = strategy.decideAction(memory.snapshot()).orElseThrow();
@@ -135,8 +135,8 @@ final class LlmBotHarnessTest {
 
         String prompt = BotHarness.buildChatPrompt(snap);
         assertTrue(prompt.contains("MASQUERADE"));
-        assertTrue(prompt.contains("목격: userA님은 마피아가 아닙니다."));
-        assertTrue(prompt.contains("userA->userB"));
+        assertTrue(prompt.contains("목격: 〈P2〉님은 마피아가 아닙니다."));
+        assertTrue(prompt.contains("〈P2〉->〈P3〉"));
         assertTrue(prompt.contains("[???]: 메시지 50"));
     }
 
@@ -196,7 +196,7 @@ final class LlmBotHarnessTest {
         doctor.onPhaseChange(Phase.DAY_RESULT, 3);
         doctor.onGameState(Phase.DAY_TALK, List.of("1-2", "userA", "userB"), 60);
         String doctorPrompt = BotHarness.buildChatPrompt(doctor.snapshot());
-        assertTrue(doctorPrompt.contains("userA님을 보호함"), "의사의 밤 보호 대상 기록 포함");
+        assertTrue(doctorPrompt.contains("〈P2〉님을 보호함"), "의사의 밤 보호 대상 기록 포함");
         assertTrue(doctorPrompt.contains("대립 구도"), "의사 대립 구도 지침 포함");
 
         BotMemory citizen = new BotMemory("1-3");

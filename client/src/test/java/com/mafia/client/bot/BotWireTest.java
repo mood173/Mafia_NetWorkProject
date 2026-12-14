@@ -19,7 +19,8 @@ class BotWireTest {
         final BufferedReader input;
         final PrintWriter output;
 
-        Peer(LlmTextGenerator llm) throws Exception {
+        Peer(LlmTextGenerator llm) throws Exception { this(llm,false); }
+        Peer(LlmTextGenerator llm,boolean social) throws Exception {
             bot = new BotClient(1, 1, "", new BotSpeakScheduler(),
                     new LlmBotStrategy(llm, new RandomBotStrategy(new Random(1))));
             bot.connect("127.0.0.1", server.getLocalPort());
@@ -32,6 +33,7 @@ class BotWireTest {
             assertEquals("JOIN_BOT|1|", input.readLine());
             output.println("ROOM_STATE|1|test|PUBLIC|A|A:false,1-1:false,B:false");
             assertEquals("READY|true", input.readLine());
+            if (social) output.println("RULES|11110,90,25,20,15,10,1");
             output.println("GAME_START|A,1-1,B");
             output.println("ROLE|POLICE");
         }
@@ -45,6 +47,50 @@ class BotWireTest {
             bot.close();
             peer.close();
             server.close();
+        }
+    }
+
+    @Test void changesOnceOnContradictoryClaimWhileVotingIsOpen() throws Exception {
+        var offline=new LlmTextGenerator(){
+            public boolean isConfigured(){return false;}
+            public Optional<String> generate(String prompt,long timeout){return Optional.empty();}
+        };
+        try (var p=new Peer(offline,true)) {
+            p.output.println("GAME_STATE|VOTE|1-1,A,B|20");
+            String first=p.input.readLine();
+            assertTrue(first.matches("VOTE[|][AB]"));
+            String other=first.endsWith("A")?"B":"A";
+            p.output.println("CHAT|"+other+"|나 시민이야");
+            p.output.println("CHAT|"+other+"|나 경찰이야");
+            assertEquals("VOTE|"+other,p.input.readLine());
+            p.output.println("CHAT|"+other+"|나 의사야");
+            p.noMoreActions();
+        }
+    }
+
+    @Test void modelChoosesNewDialogueAndVoteAfterDelivery() throws Exception {
+        var count=new AtomicInteger();
+        var fake=new LlmTextGenerator() {
+            public boolean isConfigured(){return true;}
+            public Optional<String> generate(String prompt,long timeout){
+                count.incrementAndGet();
+                return Optional.of("""
+                    {"speak":true,"intent":"CHALLENGE","target":"〈P2〉","vote":"〈P3〉",
+                     "message":"〈P2〉 경찰이면 〈P3〉 얘기를 좀 더 해 봐","note":"경찰 주장 검토 중"}
+                    """);
+            }
+        };
+        try(var p=new Peer(fake)) {
+            p.output.println("GAME_STATE|DAY_TALK|1-1,A,B|30");
+            p.output.println("CHAT|A|조사결과 B가 마피아야");
+            p.output.println("TALK_POLL|9|HUMAN");
+            assertTrue(p.input.readLine().startsWith("TALK_BID|9|"));
+            p.output.println("TALK_GRANT|9|2500");
+            assertEquals("TALK_LINE|9|A 경찰이면 B 얘기를 좀 더 해 봐",p.input.readLine());
+            p.output.println("TALK_SENT|9");
+            p.output.println("GAME_STATE|VOTE|1-1,A,B|20");
+            assertEquals("VOTE|B",p.input.readLine());
+            assertEquals(1,count.get());
         }
     }
 

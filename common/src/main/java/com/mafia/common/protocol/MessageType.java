@@ -19,6 +19,8 @@ public enum MessageType {
     TRIAL           (-1,   1),   // 변론 대상
     VERDICT         ( 1,  -1),   // YES / NO
     TIME_BALLOT     ( 1,   2),   // 방향, 서버 집계
+    CLOCK_STATE     (-1,   1),   // 지금 시간 투표 불가 (조정 완료 또는 본인 투표 완료)
+    HEAL_BLOCK      (-1,   1),   // 의사 개인에게만 전달
     HISTORY         (-1,   1),   // 종료 시에만 공개
     TYPING          ( 0,   1),   // 입력 중임만 알린다. 초안은 전송하지 않는다.
     TALK_POLL       (-1,   2),   // 차례 번호, 토론 상황
