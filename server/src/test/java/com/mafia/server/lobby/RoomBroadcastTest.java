@@ -12,6 +12,51 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Room은 RoomChannel(참가자 목록과 송신)만 맡는다. 단계 내용을 보고 메시지를 덧붙이지 않는다. */
 final class RoomBroadcastTest {
 
+    @Test void reconnectReplaysOnlyIntendedMessagesOnce() {
+        var room=new RoomRegistry(new Random(1)).create("test",false);
+        var a=new RoomServiceTest.FakeSession("a");
+        var b=new RoomServiceTest.FakeSession("b");
+        room.add(a);room.add(b);
+        room.pause(a);
+        var finding=Message.of(MessageType.POLICE_RESULT,"b","true");
+        var chat=Message.of(MessageType.CHAT,"b","안녕");
+        room.send("a",finding);
+        room.send("b",Message.of(MessageType.SYSTEM_CHAT,"개인 단서"));
+        room.broadcast(chat);
+        var back=new RoomServiceTest.FakeSession("a");
+        room.replace(a,back);
+        assertTrue(a.inbox.isEmpty());
+        assertFalse(b.inbox.contains(finding));
+        assertEquals(List.of(finding,chat),back.inbox.subList(1,back.inbox.size()));
+    }
+
+    @Test void reconnectReplaysTeamChatMissedWhileAway() {
+        var room=new RoomRegistry(new Random(1)).create("test",false);
+        var a=new RoomServiceTest.FakeSession("a");
+        var b=new RoomServiceTest.FakeSession("b");
+        room.add(a);room.add(b);
+        room.pause(a);
+        var line=Message.of(MessageType.TEAM_CHAT,"DEAD","b","끊긴 사이 한 줄");
+        room.send("a",line);
+        var back=new RoomServiceTest.FakeSession("a");
+        room.replace(a,back);
+        assertEquals(List.of(Message.of(MessageType.SYSTEM_CHAT,"연결 중단 중 놓친 기록 1건"),line),back.inbox);
+    }
+
+    @Test void fullQueueDropsTeamChatBeforeResults() {
+        var room=new RoomRegistry(new Random(1)).create("test",false);
+        var a=new RoomServiceTest.FakeSession("a");
+        room.add(a);
+        room.pause(a);
+        room.send("a",Message.of(MessageType.TEAM_CHAT,"DEAD","b","버려질 줄"));
+        for(int i=0;i<47;i++) room.send("a",Message.of(MessageType.SYSTEM_CHAT,"결과 "+i));
+        room.send("a",Message.of(MessageType.POLICE_RESULT,"b","true"));
+        var back=new RoomServiceTest.FakeSession("a");
+        room.replace(a,back);
+        assertTrue(back.inbox.stream().noneMatch(m->m.type()==MessageType.TEAM_CHAT),"넘치면 채팅부터 버린다");
+        assertTrue(back.inbox.contains(Message.of(MessageType.POLICE_RESULT,"b","true")));
+    }
+
     @Test
     void broadcastDeliversExactlyWhatGameSessionSent() {
         Room room = new RoomRegistry(new Random(1)).create("테스트방", false);

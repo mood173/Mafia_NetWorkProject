@@ -36,6 +36,7 @@ final class BotMemory {
     }
 
     synchronized void onDeath(String player) {
+        event("탈락 "+player);
         alive = alive.stream().filter(p -> !p.equals(player)).toList();
         openVotes.remove(player);
         openVotes.values().removeIf(player::equals);
@@ -58,6 +59,34 @@ final class BotMemory {
     private String eventCode = "";
     private String eventDescription = "";
     private final Map<String, String> openVotes = new LinkedHashMap<>();
+    // 최근 대사는 중복 검사에만 사용한다. 모델용 기록은 봇마다 독립적이다.
+    private final Deque<String> timeline=new ArrayDeque<>();
+    private final Deque<String> older=new ArrayDeque<>();
+    private int historyChars, omitted;
+    synchronized void event(String value) {
+        String row=day+"일/"+phase+" "+value;
+        timeline.addLast(row);
+        historyChars+=row.length();
+        while (historyChars>16000 || timeline.size()>500) {
+            String old=timeline.removeFirst();
+            historyChars-=old.length();
+            omitted++;
+            if (old.matches(".*(사망|조사|경찰|보호|마피아|투표 결과|처형|변론).*")) {
+                if (older.size()>=16) older.removeFirst();
+                older.addLast(old.substring(0,Math.min(120,old.length())));
+            }
+        }
+    }
+    private List<String> history() {
+        if (omitted==0) return List.copyOf(timeline);
+        var lines=new java.util.ArrayList<String>();
+        lines.add("오래된 "+omitted+"건 중 주요 발췌");
+        lines.addAll(older);
+        lines.add("이후 전체 기록");
+        lines.addAll(timeline);
+        return List.copyOf(lines);
+    }
+
     private final Deque<String> recentChats = new ArrayDeque<>();
     private final List<String> privateHints = new ArrayList<>();
     private final List<String> myNightActions = new ArrayList<>();
@@ -88,6 +117,7 @@ final class BotMemory {
         disguiseRole = "";
         openVotes.clear();
         recentChats.clear();
+        timeline.clear(); older.clear(); historyChars=omitted=0;
         privateHints.clear();
         myNightActions.clear();
         lastMyChat = "";
@@ -132,6 +162,7 @@ final class BotMemory {
                 openVotes.clear();
             }
         }
+        event("단계 시작 "+seconds+"초");
         deadlineNanos = System.nanoTime() + Math.max(0, seconds) * 1_000_000_000L;
     }
 
@@ -146,12 +177,14 @@ final class BotMemory {
     }
 
     synchronized void onEvent(String code, String description) {
+        event("사건 "+description);
         eventCode = code == null ? "" : code;
         eventDescription = description == null ? "" : description;
     }
 
     synchronized void onVoteCast(String voter, String target) {
         if (voter == null || voter.isBlank()) return;
+        event("공개 투표 "+voter+" → "+target);
         openVotes.put(voter, (target == null || target.isBlank()) ? "기권" : target);
     }
 
@@ -162,6 +195,7 @@ final class BotMemory {
             recentChats.removeFirst();
         }
         recentChats.addLast(entry);
+        event(entry);
     }
 
     synchronized void onSystemChat(String text) {
@@ -224,7 +258,7 @@ final class BotMemory {
                 eventCode,
                 eventDescription,
                 Map.copyOf(openVotes),
-                List.copyOf(recentChats),
+                List.copyOf(recentChats),history(),
                 List.copyOf(privateHints),
                 List.copyOf(myNightActions),
                 lastMyChat,
@@ -246,7 +280,7 @@ final class BotMemory {
             String eventCode,
             String eventDescription,
             Map<String, String> openVotes,
-            List<String> recentChats,
+            List<String> recentChats,List<String> history,
             List<String> privateHints,
             List<String> myNightActions,
             String lastMyChat,

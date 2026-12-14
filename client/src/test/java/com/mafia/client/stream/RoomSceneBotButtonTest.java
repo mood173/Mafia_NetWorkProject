@@ -58,7 +58,8 @@ final class RoomSceneBotButtonTest {
             scene.onEnter();
 
             List<JButton> all = buttons(scene.view());
-            assertEquals(List.of("준비", "로비로 나가기", "테스트 봇 추가"), all.stream().map(JButton::getText).toList());
+            assertEquals(List.of("준비", "로비로 나가기", "테스트 봇 추가", "게임 규칙"), all.stream().map(JButton::getText).toList());
+            assertTrue(all.get(3).isEnabled());
             JButton add = all.get(2);
             assertTrue(add.isEnabled());
             add.doClick();
@@ -84,7 +85,7 @@ final class RoomSceneBotButtonTest {
             var scene = new RoomScene(new ClientState(), NO_NETWORK);
             scene.onEnter();
             scene.onMessage(Message.of(MessageType.CHAT, "guest", "안녕하세요|반갑습니다"));
-            var text = new ArrayList<JTextArea>();
+            var text = new ArrayList<javax.swing.text.JTextComponent>();
             collectText(scene.view(), text);
             assertTrue(text.stream().anyMatch(t -> t.getText().contains("guest: 안녕하세요|반갑습니다")));
             scene.onEnter();
@@ -92,18 +93,23 @@ final class RoomSceneBotButtonTest {
         });
     }
 
-    private static void collectText(Container root, List<JTextArea> text) {
+    private static void collectText(Container root, List<javax.swing.text.JTextComponent> text) {
         for (Component child : root.getComponents()) {
-            if (child instanceof JTextArea area) text.add(area);
+            if (child instanceof javax.swing.text.JTextComponent area) text.add(area);
             if (child instanceof Container container) collectText(container, text);
         }
     }
 
     @Test
-    void originalConstructorKeepsOriginalButtons() throws Exception {
+    void guestCannotConfigureRules() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            RoomScene scene = new RoomScene(new ClientState(), NO_NETWORK);
-            assertEquals(List.of("준비", "로비로 나가기"), buttons(scene.view()).stream().map(JButton::getText).toList());
+            var state = new ClientState();
+            state.apply(Message.of(MessageType.LOGIN_OK,"userB"));
+            state.apply(roomState("userA:false,userB:false"));
+            RoomScene scene = new RoomScene(state, NO_NETWORK);
+            scene.onEnter();
+            assertFalse(buttons(scene.view()).get(2).isEnabled());
+            assertEquals(List.of("준비", "로비로 나가기", "게임 규칙"), buttons(scene.view()).stream().map(JButton::getText).toList());
         });
     }
 }

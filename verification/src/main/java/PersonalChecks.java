@@ -314,10 +314,10 @@ public final class PersonalChecks {
         Message dead=Message.of(MessageType.TEAM_CHAT,"DEAD","E","A가 마피아야");
         check(f.channel.own.get("E").contains(dead)&&f.channel.own.get("F").contains(dead),"dead chat reaches the dead");
         check(List.of("A","B","C","D").stream().noneMatch(p->f.channel.own.get(p).contains(dead)),"dead chat never reaches the living");
-        // 낮 토론에는 산 사람 채팅이 전체로 가고, 마피아도 전체 채팅만 한다
+        // 낮 토론·투표 채팅은 대화방이 아니라 chatMessage 한 길(판 기록 + 방 전체)로 간다. 마피아도 전체 채팅만 한다
         Fixture g=fixture();g.game.start();toVote(g);
-        g.game.relayChat("A","저는 시민입니다");
-        check(g.channel.all.contains(Message.of(MessageType.CHAT,"A","저는 시민입니다")),"day chat is broadcast");
+        check(refused(()->g.game.relayChat("A","저는 시민입니다")),"no team room for the living during the day");
+        check(g.game.chatMessage("A","저는 시민입니다").equals(Message.of(MessageType.CHAT,"A","저는 시민입니다")),"day chat is a room-wide CHAT");
         check(g.channel.own.values().stream().flatMap(List::stream).noneMatch(m->m.type()==MessageType.TEAM_CHAT),"no mafia room during the day");
         // 채팅 내용의 '|'는 마지막 필드에서 지켜진다
         MessageCodec codec=new MessageCodec();Message bar=Message.of(MessageType.TEAM_CHAT,"MAFIA","A","a|b");

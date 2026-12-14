@@ -20,7 +20,8 @@ public final class PhaseBanner extends JLabel {
         setBackground(Theme.phaseColor(phase));setIcon(Theme.icon(Theme.phaseIcon(phase),40));
         String time=left<=10&&left>0?"<font color='#ff6b6b'>"+left+"초</font>":left+"초";
         String event=state.todayEvent().isEmpty()?"":"&nbsp;&nbsp;<font color='#b48cff'>사건: "+state.todayEventName()+"</font>";
-        setText("<html><font size='+1'>"+Words.phase(phase.name())+"</font>&nbsp;&nbsp;남은 시간 "+time+event
+        String nominee=state.nominee().isBlank()?"":" · "+state.nominee();
+        setText("<html><font size='+1'>"+Words.phase(phase.name())+nominee+"</font>&nbsp;&nbsp;남은 시간 "+time+event
                 +"<br><font color='#c9ccd6' size='-1'>"+state.myName()+" · "+Words.role(state.myRole())+" · "+(state.amAlive()?"생존":"관전")+"</font></html>");
     }
     public void start(){render();timer.start();}public void stop(){timer.stop();}

@@ -7,5 +7,6 @@ public enum Phase {
     DAY_RESULT,
     DAY_TALK,
     VOTE,
+    DEFENSE, VERDICT,
     GAME_END
 }

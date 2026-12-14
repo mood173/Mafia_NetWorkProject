@@ -15,7 +15,14 @@ public enum MessageType {
     LOGIN_OK        (-1,   1),   // 닉네임
     RESUME_KEY      ( 0,   1),   // 이번 판의 복귀 키 요청 / 개인별 일회용 키
     RESUME          ( 1,   1),   // 키 제출 / 현재 단계 행동 제출 여부
-    TYPING          ( 0,  -1),   // 입력 중임만 알린다. 초안은 전송하지 않는다.
+    RULES           ( 1,   1),
+    TRIAL           (-1,   1),   // 변론 대상
+    VERDICT         ( 1,  -1),   // YES / NO
+    TIME_BALLOT     ( 1,   2),   // 방향, 서버 집계
+    CLOCK_STATE     (-1,   1),   // 지금 시간 투표 불가 (조정 완료 또는 본인 투표 완료)
+    HEAL_BLOCK      (-1,   1),   // 의사 개인에게만 전달
+    HISTORY         (-1,   1),   // 종료 시에만 공개
+    TYPING          ( 0,   1),   // 입력 중임만 알린다. 초안은 전송하지 않는다.
     TALK_POLL       (-1,   2),   // 차례 번호, 토론 상황
     TALK_BID        ( 2,  -1),   // 차례 번호, 개인 발언 우선순위
     TALK_GRANT      (-1,   2),   // 차례 번호, 응답 제한 시간(ms)
@@ -89,6 +96,6 @@ public enum MessageType {
 
     /** 판 진행으로 넘기는 게임 커맨드. */
     public static Set<MessageType> gameCommands() {
-        return EnumSet.of(MAFIA_ATTACK, POLICE_CHECK, DOCTOR_HEAL, VOTE);
+        return EnumSet.of(MAFIA_ATTACK, POLICE_CHECK, DOCTOR_HEAL, VOTE, VERDICT, TIME_BALLOT);
     }
 }

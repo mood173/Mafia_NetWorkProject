@@ -16,8 +16,10 @@ public final class PhaseTable {
         put(Phase.WAITING,0,Set.of(),Phase.NIGHT);
         put(Phase.NIGHT,config.nightSeconds(),Set.of(MessageType.MAFIA_ATTACK,MessageType.DOCTOR_HEAL,MessageType.POLICE_CHECK),Phase.DAY_RESULT);
         put(Phase.DAY_RESULT,config.dayResultSeconds(),Set.of(),Phase.DAY_TALK);
-        put(Phase.DAY_TALK,config.talkSeconds(),Set.of(MessageType.CHAT),Phase.VOTE);
+        put(Phase.DAY_TALK,config.talkSeconds(),Set.of(MessageType.CHAT,MessageType.TIME_BALLOT),Phase.VOTE);
         put(Phase.VOTE,config.voteSeconds(),Set.of(MessageType.VOTE,MessageType.CHAT),Phase.NIGHT);
+        put(Phase.DEFENSE,15,Set.of(MessageType.CHAT),Phase.VERDICT);
+        put(Phase.VERDICT,10,Set.of(MessageType.VERDICT),Phase.NIGHT);
         put(Phase.GAME_END,0,Set.of(),Phase.GAME_END);
         // 빠진 단계가 있으면 게임 중에 터지지 않게 서버를 켤 때 바로 알린다
         for(Phase p:Phase.values()) if(!steps.containsKey(p) || !steps.containsKey(steps.get(p).next()))
