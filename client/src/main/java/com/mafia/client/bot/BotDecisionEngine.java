@@ -1,0 +1,334 @@
+package com.mafia.client.bot;
+
+import java.util.*;
+import static com.mafia.client.bot.SpeechIntent.*;
+import static com.mafia.client.bot.ClaimTracker.*;
+
+/** 한 봇에 하나. 소켓 수신 스레드에서 계획을 세우고 확정된 발언만 투표에 반영한다. */
+final class BotDecisionEngine {
+    record Plan(SpeechIntent intent, String target, int score, String line, String context) {
+        boolean claim() { return intent == CLAIM_ROLE || intent == FAKE_CLAIM; }
+        boolean commitsVote() { return intent == ACCUSE || intent == PERSUADE || intent == COUNTER_ATTACK; }
+    }
+
+    final SuspicionTracker opinions = new SuspicionTracker();
+    final ClaimTracker claims = new ClaimTracker();
+    final BotPersonality persona;
+    private final Random random;
+    private final Map<String,Integer> talkCounts = new HashMap<>();
+    private final Map<Integer,String> investigations = new HashMap<>();
+    private final Map<Integer,String> heals = new HashMap<>();
+    private final Set<String> recentLines = new LinkedHashSet<>();
+    private String sender = "", text = "", promised = "", focus = "", lastTarget = "";
+    private String previousNight = "", yesterday = "", lastVote = "";
+    private int pressure, lastDay = -1;
+    private String lastAccuser = "";
+    private String topic = "";
+    private String strongestOtherClaim = "";
+    private int consecutiveQuestions;
+    private long pressureAt;
+
+    BotDecisionEngine(Random random, BotPersonality persona) {
+        this.random = random;
+        this.persona = persona;
+    }
+
+    void investigate(int day, String who, boolean mafia) {
+        opinions.verify(who, mafia);
+        investigations.put(day, who + " 조사했는데 " + (mafia ? "마피아로 나왔어" : "마피아 아니었어"));
+    }
+
+    void hint(String message) {
+        int at = message.indexOf("목격: ");
+        int end = message.indexOf("님은 마피아가 아닙니다");
+        if (at >= 0 && end > at + 4) opinions.verify(message.substring(at + 4, end), false);
+    }
+
+    void protect(int day, String player) { heals.put(day, player); }
+    void night(String deaths) { previousNight = deaths.isBlank() ? "어젯밤 사망자 없음" : "어젯밤 사망 " + deaths; }
+    void voteResult(String who, String tally) {
+        yesterday = (who.isEmpty() ? "처형 없음" : who + " 처형") + " / 집계 " + tally;
+    }
+
+    void beginDay(int day) {
+        if (lastDay == day) return;
+        lastDay = day;
+        talkCounts.clear();
+        pressure = 0;
+        consecutiveQuestions = 0;
+        lastAccuser = strongestOtherClaim = topic = "";
+        promised = sender = text = lastTarget = "";
+    }
+
+    void vote(int day, String who, String target) {
+        claims.vote(day, who, target, opinions);
+    }
+
+    private int pressureNow() {
+        return Math.max(0, pressure - (int)((System.nanoTime() - pressureAt) / 9_000_000_000L));
+    }
+
+    void hear(BotMemory.Snapshot s, String who, String line) {
+        sender = who;
+        text = line.replace(" ...라고 가면이 말했다", "");
+        topic = mentioned(text, s.alive());
+        consecutiveQuestions = text.contains("?") ? consecutiveQuestions + 1 : 0;
+        if (who.equals(s.name())) return;
+        if (mentions(text, s.name()) && accusation(text)) {
+            pressure = pressureNow() + persona.sensitivity;
+            pressureAt = System.nanoTime();
+        }
+        if (who.equals("???")) return;
+        if (!roleClaim(text).isEmpty()) strongestOtherClaim = who;
+        if (mentions(text, s.name()) && accusation(text)) lastAccuser = who;
+        talkCounts.merge(who, 1, Integer::sum);
+        claims.observe(s.day(), who, text, s.alive(), opinions);
+        if (mentions(text, s.name()) && accusation(text) && !text.contains("왜"))
+            opinions.adjust(who, 7 + persona.skepticism / 3, "나를 지목");
+        if (text.contains("찍자") && text.length() < 14)
+            opinions.adjust(who, 9, "근거 없는 투표 유도");
+        if (!claims.role(who).isEmpty() && claims.role(who).equals(actualRole(s))
+                && !s.role().equals("CITIZEN") && !s.role().equals("MAFIA"))
+            opinions.adjust(who, 30, "내 직업과 충돌");
+        if (!focus.isEmpty() && !who.equals(focus) && mentions(text, focus)
+                && (text.contains("무조건 믿") || text.contains("절대 아닐")))
+            opinions.adjust(who, 9, "근거 없이 지목 대상을 옹호");
+        if (who.equals(focus) && text.length() > 14 && (text.contains("때문") || text.contains("근거")))
+            opinions.adjust(who, -8, "지목에 해명");
+    }
+
+    private String actualRole(BotMemory.Snapshot s) {
+        return switch (s.role().equals("MAFIA") ? s.disguiseRole() : s.role()) {
+            case "DOCTOR" -> "의사";
+            case "POLICE" -> "경찰";
+            default -> "시민";
+        };
+    }
+
+    private List<String> candidates(BotMemory.Snapshot s) {
+        List<String> players = new ArrayList<>(s.alive());
+        players.remove(s.name());
+        Collections.shuffle(players, random);
+        players.sort(Comparator.comparingInt(opinions::score).reversed());
+        return players;
+    }
+
+    private String context(BotMemory.Snapshot s, BotEmotion emotion) {
+        return "성향 " + persona.label + " / " + persona.style + " / 감정 " + emotion
+            + "\n" + previousNight + " / 이전 투표 " + yesterday + " / 내 이전 표 " + lastVote
+            + "\n" + claims.summary() + "\n내 판단 " + opinions.summary(s.alive())
+            + "\n오늘 공개 지목 " + promised;
+    }
+
+    String context(BotMemory.Snapshot s) { return context(s, BotEmotion.NORMAL); }
+
+    /** 자신이 확인한 결과 > 공개 지목 > 의심도. 의심만으로 확정 정보를 덮지 않는다. */
+    Optional<String> preferredVote(BotMemory.Snapshot s) {
+        List<String> players = candidates(s);
+        for (String p : players) if (opinions.guilty(p)) return Optional.of(p);
+        if (players.contains(promised) && !opinions.cleared(promised)) return Optional.of(promised);
+        return players.stream().filter(p -> opinions.score(p) >= 53).findFirst();
+    }
+
+    List<String> targets(BotMemory.Snapshot s) {
+        List<String> allowed = BotHarness.validTargets(s.name(), s.role(), s.phase(), s.alive());
+        if (s.phase() == com.mafia.common.model.Phase.VOTE) {
+            // 지목을 바꿀 때는 개인 단서나 실제 대상 이탈을 우선한다.
+            var preferred = preferredVote(s);
+            if (preferred.isPresent()) return List.of(preferred.get());
+            var viable = allowed.stream().filter(p -> !opinions.cleared(p)).toList();
+            return viable.isEmpty() ? allowed : viable;
+        }
+        if ("POLICE".equals(s.role())) {
+            var unknown = allowed.stream().filter(p -> !opinions.known(p)).toList();
+            if (!unknown.isEmpty()) return unknown;
+        }
+        return allowed;
+    }
+
+    String fallbackTarget(BotMemory.Snapshot s, List<String> targets) {
+        if (targets.isEmpty()) return "";
+        List<String> ranked = new ArrayList<>(targets);
+        Collections.shuffle(ranked, random);
+        return ranked.stream().max(Comparator.comparingInt(p -> {
+            if (s.phase() == com.mafia.common.model.Phase.VOTE) return opinions.score(p);
+            return switch (s.role()) {
+                case "MAFIA" -> (claims.role(p).equals("경찰") ? 50 : 0) + talkCounts.getOrDefault(p, 0);
+                case "DOCTOR" -> (claims.role(p).equals("경찰") ? 45 : 0)
+                        + (p.equals(s.name()) ? 10 : 0) - opinions.score(p) / 2;
+                default -> opinions.score(p);
+            };
+        })).orElseThrow();
+    }
+
+    void voted(String who) { lastVote = who; }
+
+    private String report(BotMemory.Snapshot s, String role, String target) {
+        String existing = claims.report(s.day());
+        if (!existing.isEmpty()) return existing;
+        if ("MAFIA".equals(s.role())) {
+            return role.equals("경찰") ? "나 경찰인데 " + target + " 조사했는데 마피아 아니었어"
+                    : "나 의사인데 어제 " + s.name() + " 보호했어";
+        }
+        if (role.equals("경찰") && investigations.containsKey(s.day()))
+            return "나 경찰인데 " + investigations.get(s.day());
+        if (role.equals("의사") && heals.containsKey(s.day()))
+            return "나 의사인데 어제 " + heals.get(s.day()) + " 보호했어";
+        return "";
+    }
+
+    Plan plan(BotMemory.Snapshot s, String kind) {
+        var people = candidates(s);
+        if (people.isEmpty() || !s.isAlive()) return new Plan(STAY_SILENT, "", 0, "", "");
+        boolean anonymous = s.isMasquerade();
+        boolean human = kind.equals("HUMAN");
+        boolean fresh = kind.equals("BREAK") || kind.equals("OPEN");
+        boolean mine = sender.equals(s.name()) || (anonymous && text.equals(s.lastMyChat()));
+        boolean direct = !fresh && !mine && mentions(text, s.name());
+        boolean attacked = direct && accusation(text);
+        String role = actualRole(s);
+        boolean contest = !mine && !fresh && !role.equals("시민") && roleClaim(text).equals(role);
+        String strongest = preferredVote(s).orElse(people.get(0));
+        boolean proof = opinions.guilty(strongest);
+        BotEmotion emotion = BotEmotion.evaluate(pressureNow(), proof, contest, s.role().equals("MAFIA"));
+        String report = report(s, role, strongest);
+        String target = strongest;
+        int score;
+        SpeechIntent intent;
+        String line;
+        String conflict = people.stream().filter(p -> !claims.conflict(p).isEmpty()).findFirst().orElse("");
+        boolean askedYesterday = direct && (text.contains("첫날") || text.contains("1일") || text.contains("어제"));
+        String prior = claims.report(text.contains("첫날") || text.contains("1일") ? 1 : s.day() - 1);
+        boolean requestRole = !mine && !fresh && (text.contains(role) || direct && text.contains("직업"));
+        boolean firstClaim = claims.report(s.day()).isEmpty();
+        if (askedYesterday && !prior.isBlank() && !text.contains("찍")) {
+            intent = ANSWER;
+            score = 135;
+            line = "그때 말한 건 이거야. " + prior;
+        } else if (!report.isEmpty() && firstClaim && (proof || contest || requestRole
+                || s.remainingSeconds() < 14 && !role.equals("의사") && persona != BotPersonality.RESERVED)) {
+            intent = s.role().equals("MAFIA") ? FAKE_CLAIM : CLAIM_ROLE;
+            line = report;
+            score = direct ? 146 : proof ? 111 : contest ? 102 : 83;
+        } else if (attacked) {
+            intent = DEFEND;
+            score = 148;
+            line = emotion == BotEmotion.ANGRY || emotion == BotEmotion.DESPERATE
+                    ? "아까부터 나만 미는데 내가 뭘 잘못 말했어?" : pick("내가 왜 수상해? 뭐가 걸렸는데?", "잠깐, 나 찍기 전에 이유부터 말해줘");
+            if (!anonymous && !sender.isBlank() && opinions.score(sender) >= 55 && !opinions.cleared(sender)
+                    && !proof && !claims.conflict(sender).isEmpty()) {
+                intent = COUNTER_ATTACK;
+                target = sender;
+                line = sender + " 오히려 네가 수상해. " + claims.conflict(sender);
+            }
+        } else if (direct) {
+            score = 145;
+            intent = ANSWER;
+            if (requestRole || text.contains("조사") || text.contains("보호")) {
+                line = report.isEmpty() ? role.equals("시민") ? "난 시민이야. 직접 확인할 능력은 없어" : "지금은 직업 더 안 밝힐게"
+                        : "아까 말한 대로 " + report;
+                if (!report.isEmpty()) intent = s.role().equals("MAFIA") ? FAKE_CLAIM : CLAIM_ROLE;
+            } else if (text.contains("어제") && text.contains("찍") && !lastVote.isEmpty()) {
+                line = "어제 내 표는 " + lastVote + "였어";
+            } else if (text.contains("왜") && text.contains("골랐")) {
+                line = !report.isBlank() ? "그때는 그쪽부터 확인하는 게 낫다고 봤어. 다른 후보도 있었어?"
+                        : "난 아직 누구로 정한 건 아니야";
+            } else if (text.contains("밤 결과") || text.contains("밤에")) {
+                line = previousNight.contains("없음") ? "아무도 안 죽었다고 힐 성공 확정은 아니잖아. 마피아가 안 골랐을 수도 있고"
+                        : "밤에 죽은 사람만 보고는 모르겠어. 어제 누구랑 부딪혔는지 볼래";
+                if (s.day() <= 1 && !previousNight.contains("없음"))
+                    line = "첫날 밤인데 아직 단서가 없지. 난 먼저 표 모으려는 사람 볼래";
+            } else if (!promised.isBlank() && people.contains(promised) && !opinions.cleared(promised) && !proof) {
+                line = "아까 말한 대로 난 " + promised + " 쪽이야. 새 단서 있으면 말해줘";
+            } else if (text.contains("누구") || text.contains("누가") || text.contains("어떻게") || text.contains("의심") || text.contains("찍")) {
+                line = opinions.score(target) > 40 ? "난 " + target + " 쪽이 걸려. " + opinions.reason(target)
+                        : !lastAccuser.isBlank() ? lastAccuser + " 쪽이 좀 걸리긴 해. 날 지목한 이유가 궁금해"
+                        : !strongestOtherClaim.isBlank() ? strongestOtherClaim + " 말부터 확인하고 싶어. 직업 밝혀도 확정은 아니니까"
+                        : pick("나는 아직 보류. 첫 표 따라가는 사람이 누군지 보고 싶어", "딱 한 명 고르기엔 아직 근거가 부족해",
+                               "굳이 지금 고르면 " + target + ". 근데 해명은 들어보자");
+            } else line = pick("나한테 묻는 거 맞지? 어느 부분 말이야?", "난 일단 양쪽 얘기 좀 더 들어보려고");
+        } else if (!conflict.isBlank() && !conflict.equals(lastTarget) && !proof) {
+            target = conflict;
+            score = 81;
+            intent = CHALLENGE;
+            line = target + " " + claims.conflict(target) + ". 왜 바꿨어?";
+        } else if (kind.equals("FINAL") || proof || opinions.score(target) >= 58 && !target.equals(lastTarget)) {
+            if (opinions.cleared(target)) return new Plan(STAY_SILENT, "", 0, "", "");
+            intent = proof || kind.equals("FINAL") ? PERSUADE : ACCUSE;
+            score = proof ? 86 : 53;
+            line = proof ? target + " 조사 결과 마피아였어. 난 " + target + " 찍을게"
+                    : opinions.score(target) >= 50 ? target + " 의심돼. " + opinions.reason(target)
+                    : target + " 의견이 더 궁금한데 시간 없네. 일단 " + target + " 찍을게";
+        } else if (fresh) {
+            intent = kind.equals("BREAK") ? BREAK_SILENCE : QUESTION;
+            score = 40;
+            target = people.stream().filter(p -> !p.equals(lastTarget))
+                    .min(Comparator.comparingInt(p -> talkCounts.getOrDefault(p, 0))).orElse(strongest);
+            line = pick(target + " 넌 누가 제일 의심돼?", target + " 어제 밤 결과 어떻게 봐?",
+                    target + " 경찰 지금 나오는 게 좋을까?", target + " 오늘 누구 찍을 생각이야?");
+            if (kind.equals("OPEN") && !previousNight.isBlank() && random.nextBoolean())
+                line = previousNight.contains("없음") ? "다 살았네. 의사 누구 보호했어?" : previousNight.replace("어젯밤 사망 ", "") + " 죽었네. 경찰 단서 있어?";
+        } else if (mine) {
+            return new Plan(STAY_SILENT, "", 0, "", "");
+        } else if (text.contains("경찰") && (text.contains("나오") || text.contains("공개")) && !mine) {
+            intent = ANSWER;
+            score = 51;
+            line = s.alive().size() <= 3 ? "지금은 경찰 나와야 돼. 표 한 번 잘못 주면 끝나"
+                    : pick("마피아 찾은 거 아니면 경찰은 일단 숨자", "난 경찰 나오는 게 나을 듯. 서로 조사 결과를 비교해 보게");
+        } else if (!roleClaim(text).isEmpty() && !anonymous) {
+            intent = QUESTION;
+            score = 63;
+            target = sender;
+            line = text.contains("조사했") || text.contains("보호했")
+                    ? sender + " 근데 왜 그 사람 골랐어?" : sender + " 그럼 어제 누구 봤어?";
+        } else if (text.contains("누구 찍") || text.contains("누가 제일 의심") || text.contains("누구한테 투표")) {
+            intent = ANSWER;
+            score = 42;
+            line = opinions.score(target) >= 45 ? "나는 " + target + " 쪽이 걸려. " + opinions.reason(target)
+                    : pick("난 지금은 보류. 조사 결과 나온 거 있어?", "투표 전에 의심 가는 이유부터 말해보자", "난 아직 고민 중이야. 다들 뭘 보고 정했어?");
+        } else if (consecutiveQuestions >= 2 || text.contains("근거") || text.contains("보류")) {
+            intent = SUMMARIZE;
+            score = 49;
+            line = !strongestOtherClaim.isBlank() ? strongestOtherClaim + " 직업 주장, 다른 사람도 동의해?"
+                    : !yesterday.isBlank() ? "어제 " + yesterday.split(" / ")[0] + "였잖아. 오늘은 표 갈리지 않게 하자"
+                    : pick("아직 나온 단서도 없는데 한 명 몰아가면 마피아만 좋지", "난 무작정 찍자는 쪽은 좀 못 믿겠어",
+                           "그럼 직업 말한 사람 있으면 맞대응부터 들어보자");
+        } else if (accusation(text)) {
+            String accused = mentioned(text, people);
+            if (!accused.isEmpty()) target = accused;
+            boolean agree = opinions.score(target) >= 50;
+            intent = agree ? AGREE : DISAGREE;
+            score = 44;
+            line = agree ? "나도 " + target + " 좀 걸리긴 해. 이유 더 있어?"
+                    : opinions.cleared(target) ? target + " 마피아 아닌 건 내가 확인했어"
+                    : target + " 얘기도 듣고 정하자. 너무 빠르지 않아?";
+        } else {
+            intent = persona == BotPersonality.MEDIATOR ? SUMMARIZE : QUESTION;
+            target = people.stream().filter(p -> !p.equals(sender) && !p.equals(lastTarget)).findFirst().orElse(strongest);
+            score = human ? 53 : 31;
+            line = intent == SUMMARIZE ? "확실히 확인된 정보부터 맞추자. 누가 단서 있어?"
+                    : pick(target + " 너는 어떻게 생각해?", target + " 지금 의심 가는 사람 있어?",
+                            target + " 이 얘기 듣고도 생각 그대로야?", "경찰은 조사 결과 공개할 생각 없어?");
+        }
+        if (score < 80) score += persona.talk + random.nextInt(15);
+        if (human && !direct && !topic.isEmpty() && text.contains("?")) score = Math.max(1, score - 22);
+        if (recentLines.contains(line)) {
+            if (!direct) return new Plan(STAY_SILENT, "", 0, "", "");
+            line = "다시 말하면 " + line;
+        }
+        if (persona == BotPersonality.PLAYFUL && !report.equals(line) && random.nextBoolean()) line += " ㅋㅋ";
+        if (persona == BotPersonality.QUIET && score < 80) line = "음… " + line;
+        return new Plan(intent, target, score, line, context(s, emotion));
+    }
+
+    void delivered(BotMemory.Snapshot s, Plan plan, String actual) {
+        lastTarget = plan.target();
+        recentLines.add(plan.line());
+        recentLines.add(actual);
+        if (plan.claim()) claims.report(s.day(), actual);
+        if (plan.commitsVote() && !opinions.cleared(plan.target())) promised = plan.target();
+        if (plan.intent() == QUESTION || plan.intent() == ACCUSE) focus = plan.target();
+    }
+
+    private String pick(String... options) { return options[random.nextInt(options.length)]; }
+}

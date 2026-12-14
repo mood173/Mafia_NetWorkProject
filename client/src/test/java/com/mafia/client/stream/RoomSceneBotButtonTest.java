@@ -28,7 +28,7 @@ final class RoomSceneBotButtonTest {
         List<JButton> found = new ArrayList<>();
         for (Component c : root.getComponents()) {
             if (c instanceof JScrollBar) continue; // 스크롤바 화살표도 JButton이라 제외
-            if (c instanceof JButton b) found.add(b);
+            if (c instanceof JButton b && !"채팅 보내기".equals(b.getText())) found.add(b);
             if (c instanceof Container child) found.addAll(buttons(child));
         }
         return found;
@@ -65,6 +65,10 @@ final class RoomSceneBotButtonTest {
             assertEquals(1, calls.get());
             assertFalse(add.isEnabled(), "봇이 들어오는 동안 중복 클릭 방지");
 
+            Message partial = roomState("userA:false,userB:false,1-1:true");
+            state.apply(partial);
+            scene.onMessage(partial);
+            assertFalse(add.isEnabled(), "일부 봇만 입장해도 버튼이 잠겨 있어야 함");
             Message full = roomState("userA:false,userB:false,1-1:true,1-2:true,1-3:true,1-4:true");
             state.apply(full);
             scene.onMessage(full);
@@ -72,6 +76,27 @@ final class RoomSceneBotButtonTest {
             assertTrue(labels(scene.view()).contains("6명 모두 준비하면 서버가 게임을 시작합니다."),
                     "다 채워지면 '부르는 중' 안내를 원래 문구로 되돌린다");
         });
+    }
+
+    @Test
+    void waitingChatIsDisplayedAndClearedWhenEnteringAnotherRoom() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var scene = new RoomScene(new ClientState(), NO_NETWORK);
+            scene.onEnter();
+            scene.onMessage(Message.of(MessageType.CHAT, "guest", "안녕하세요|반갑습니다"));
+            var text = new ArrayList<JTextArea>();
+            collectText(scene.view(), text);
+            assertTrue(text.stream().anyMatch(t -> t.getText().contains("guest: 안녕하세요|반갑습니다")));
+            scene.onEnter();
+            assertTrue(text.stream().noneMatch(t -> t.getText().contains("guest:")));
+        });
+    }
+
+    private static void collectText(Container root, List<JTextArea> text) {
+        for (Component child : root.getComponents()) {
+            if (child instanceof JTextArea area) text.add(area);
+            if (child instanceof Container container) collectText(container, text);
+        }
     }
 
     @Test

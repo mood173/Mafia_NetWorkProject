@@ -75,7 +75,8 @@ final class RehearsalTest {
             b.await(MessageType.ROOM_LEFT, m -> m.field(0).equals("1"));
             a.send(MessageType.ROOM_LIST);
             Message list = a.await(MessageType.ROOM_LIST, m -> true);
-            assertEquals("1,리허설,4,false", list.field(0), "봇만 남은 방은 대기 상태로 목록에 남는다");
+            assertEquals("", list.field(0), "마지막 사용자가 나간 방은 즉시 삭제된다");
+            for (BotClient bot : bots) assertTrue(bot.awaitStopped(3000), "남은 봇도 종료되어야 한다");
         } finally {
             for (AutoCloseable c : opened) c.close();
             accept.shutdownNow();
