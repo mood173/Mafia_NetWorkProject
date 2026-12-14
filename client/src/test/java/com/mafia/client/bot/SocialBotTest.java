@@ -6,6 +6,60 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SocialBotTest {
+    @Test void firstDayHasNoPhantomNight() {
+        var m=new BotMemory("1-1");
+        m.setRole("CITIZEN");
+        m.onPhaseChange(Phase.DAY_RESULT,5);
+        m.onGameState(Phase.DAY_TALK,List.of("1-1","경탁","고경탁","A","B","C"),40);
+        for(int i=0;i<100;i++) {
+            var b=new BotDecisionEngine(new Random(i),BotPersonality.ANALYST);
+            b.configure(MatchRules.SOCIAL);
+            b.beginDay(1);
+            var opening=b.plan(m.snapshot(),"OPEN");
+            assertFalse(opening.line().matches(".*(어제|어젯|밤 결과).*"));
+            assertFalse(FactGuard.accepts("어제 밤 어땠어?",opening));
+            b.hear(m.snapshot(),"경탁","1-1 어제 밤 결과 어때?");
+            assertTrue(b.plan(m.snapshot(),"HUMAN").line().contains("첫 밤 전"));
+        }
+    }
+
+    @Test void fakeDoctorKeepsStoryAndRespectsHealCooldown() {
+        var m=new BotMemory("1-1");
+        m.setRole("MAFIA");m.setDisguiseRole("DOCTOR");
+        var b=new BotDecisionEngine(new Random(5),BotPersonality.RESERVED);
+        b.configure(MatchRules.parse("01001,0,0,0,15,10,1"));
+        String last="";
+        for(int i=1;i<=4;i++){
+            m.onPhaseChange(Phase.DAY_RESULT,3);
+            m.onGameState(Phase.DEFENSE,List.of("1-1","경탁","고경탁"),15);
+            b.beginDay(i);
+            String target=HealClaims.target("1-1",b.defend(m.snapshot()),m.snapshot().roster());
+            assertFalse(target.isEmpty());
+            assertNotEquals(last,target);
+            assertEquals(target,HealClaims.target("1-1",b.defend(m.snapshot()),m.snapshot().roster()));
+            last=target;
+        }
+    }
+
+    @Test void trialModelCanOnlyAddSafeAppealAndStrictVote() {
+        var m=new BotMemory("1-1");
+        m.setRole("CITIZEN");
+        m.onGameState(Phase.DEFENSE,List.of("1-1","경탁","고경탁"),15);
+        var answers=new ArrayDeque<>(List.of("다시 한번 생각해 줘","내가 경찰이야","NO","YES 아니면 NO"));
+        var llm=new LlmTextGenerator(){
+            public boolean isConfigured(){return true;}
+            public Optional<String> generate(String prompt,long timeout){String answer=answers.remove();
+                String field=prompt.contains("\"VERDICT\"")?"verdict":"message";
+                return Optional.of("{\"speak\":true,\""+field+"\":\""+answer+"\"}");}
+        };
+        var strategy=new LlmBotStrategy(llm,new RandomBotStrategy(new Random(1)));
+        assertEquals("나 시민이야 다시 한번 생각해 줘",strategy.defense(m.snapshot(),"나 시민이야","",1500).orElseThrow());
+        assertTrue(strategy.defense(m.snapshot(),"나 시민이야","",1500).isEmpty());
+        m.onPhaseChange(Phase.VERDICT,10);
+        assertFalse(strategy.verdict(m.snapshot(),"경탁","",true,1500).orElseThrow());
+        assertTrue(strategy.verdict(m.snapshot(),"경탁","",true,1500).isEmpty());
+    }
+
     @Test void stableSlotsAndUnknownId() {
         var ids=new PlayerIds(List.of("경탁","고경탁","P1","1-2"));
         String text="고경탁은 경탁한테 P1 대신 1-2 찍자고 했어";
@@ -48,6 +102,44 @@ class SocialBotTest {
         brain.investigate(2,"고경탁",true);
         assertFalse(brain.convict(s,"경탁"));
         assertTrue(brain.convict(s,"고경탁"));
+    }
+
+    @Test void defenseCanChangeThreePlayerVoteButContradictionsRemain() {
+        var m=new BotMemory("1-1");
+        m.setRole("CITIZEN");
+        m.onPhaseChange(Phase.DAY_RESULT,3);
+        m.onGameState(Phase.DEFENSE,List.of("1-1","경탁","고경탁"),15);
+        var brain=new BotDecisionEngine(new Random(6),BotPersonality.ANALYST);
+        var s=m.snapshot();
+        brain.voted("경탁");
+        assertTrue(brain.convict(s,"경탁"));
+        brain.hearDefense(s,"경탁","나 경찰인데 1-1 조사했는데 마피아 아니었어");
+        brain.hearDefense(s,"경탁","한 번만 믿어 줘");
+        assertFalse(brain.convict(s,"경탁"));
+        brain.hearDefense(s,"경탁","나 의사야");
+        assertTrue(brain.convict(s,"경탁"));
+    }
+
+    @Test void falseClearOfLastOtherPlayerExposesFakePolice() {
+        var m=new BotMemory("1-1");
+        m.setRole("CITIZEN");
+        m.onGameState(Phase.DEFENSE,List.of("1-1","경탁","고경탁"),15);
+        var brain=new BotDecisionEngine(new Random(1),BotPersonality.QUIET);
+        brain.hearDefense(m.snapshot(),"경탁","나 경찰인데 고경탁 조사했는데 마피아 아니었어");
+        assertTrue(brain.convict(m.snapshot(),"경탁"));
+    }
+
+    @Test void impossibleFirstMorningClaimAndConfirmedOtherMafia() {
+        var m=new BotMemory("1-1");
+        m.setRole("CITIZEN");
+        m.onPhaseChange(Phase.DAY_RESULT,3);
+        m.onGameState(Phase.DEFENSE,List.of("1-1","A","B","C"),15);
+        var brain=new BotDecisionEngine(new Random(7),BotPersonality.QUIET);
+        brain.configure(MatchRules.SOCIAL);
+        brain.hearDefense(m.snapshot(),"B","나 경찰인데 A 조사했는데 마피아 아니었어");
+        assertTrue(brain.convict(m.snapshot(),"B"));
+        brain.investigate(2,"C",true);
+        assertFalse(brain.convict(m.snapshot(),"B"));
     }
 
     @Test void noFabricatedNightOnFirstDayAndNoRepeatedHeal() {

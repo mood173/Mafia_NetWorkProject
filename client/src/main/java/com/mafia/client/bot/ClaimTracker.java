@@ -52,15 +52,53 @@ final class ClaimTracker {
         String t = text.replace(" ", "");
         for (String role : List.of("경찰", "의사", "시민")) {
             if (t.matches(".*(나|난|나는|내가|전|저는|제가|저)(진짜)?" + role
-                    + "(임|이야|인데|입니다|이에요|맞아|이다|야|이고|이었어|$|[.,!]).*")) return role;
+                    + "(임|이야|인데|입니다|이에요|맞아|이다|야|이고|고|이었어|$|[.,!]).*")) return role;
         }
         return "";
     }
 
+    // 공개 발언은 검증되지 않은 주장이다. 개인 조사 결과는 SuspicionTracker에서만 확정한다.
+    record Report(int day,String speaker,String target,boolean guilty) {}
+    private final Map<String,Report> reports=new LinkedHashMap<>();
+    private final Map<String,String> subject=new HashMap<>();
+    private final Map<String,Integer> seen=new HashMap<>();
+    private int sequence;
+
+    Report readReport(BotMemory.Snapshot s,String speaker,String text,String target,SuspicionTracker opinions,int weight) {
+        sequence++;
+        if (speaker.equals("???") || s.isMasquerade()) return null;
+        String key=s.day()+":"+speaker;
+        String t=text.replace(" ","");
+        if (!target.isEmpty()) {
+            subject.put(key,target);
+            seen.put(key,sequence);
+        } else if (t.matches("^(너가|네가|니가|넌|너는|너야).*") && references(text,s.roster()).isEmpty()
+                && sequence-seen.getOrDefault(key,-100)<=4) target=subject.getOrDefault(key,"");
+        if (target.isEmpty() || target.equals(speaker) || !s.alive().contains(target)
+                || t.contains("?") || t.matches(".*(아닌가|같아|라면|라고해도|라고했잖|라고했는데).*")) return null;
+        boolean clear=t.matches(".*(마피아가?아니|마피아가?아님|비마피아|무혐의|시민으로나왔).*");
+        boolean guilty=!clear && t.matches(".*(마피아야|마피아라고|마피아임|마피아로나왔|경크).*");
+        if (!clear && !guilty) return null;
+        Report prior=reports.get(key);
+        if (!t.contains("조사") && !t.contains("경크") && !t.contains("나왔")
+                && !clear && !"경찰".equals(role(speaker)) && (prior==null || !prior.target().equals(target))) return null;
+        var claim=new Report(s.day(),speaker,target,guilty);
+        if (claim.equals(prior)) return claim;
+        if (prior!=null && (!prior.target().equals(target) || prior.guilty()!=guilty)) {
+            conflicts.put(speaker,"오늘 조사 주장이 달라짐");
+            opinions.adjust(speaker,22,"조사 주장 번복");
+        }
+        reports.put(key,claim);
+        remember(key+" → "+target+(guilty?" 마피아 주장":" 비마피아 주장"));
+        if (!target.equals(s.name()) && !opinions.guilty(speaker) && conflict(speaker).isEmpty())
+            opinions.adjust(target,guilty?weight:-weight/2,speaker+" 공개 주장 (미검증)");
+        return claim;
+    }
+
     static boolean accusation(String text) {
         if (text.matches(".*(누구|누가|어디|어느|어떻게).*(찍|의심|수상|마피아).*")
-                || text.contains("의심 안") || text.contains("마피아 아니")) return false;
-        return text.matches(".*(수상|의심|마피아같|마피아 같|마피아지|마피아야|찍을게|찍자|몰자|이상한데|범인).*");
+                || text.contains("의심 안") || text.replace(" ","").matches(".*(마피아가?아니|마피아가?아님|비마피아).*")) return false;
+        return text.matches(".*(수상|의심|마피아같|마피아 같|마피아지|마피아야|마피아라고|마피아로 나왔|찍을게|찍자|몰자|이상한데|범인).*");
     }
 
     private void remember(String line) {
@@ -82,7 +120,7 @@ final class ClaimTracker {
         if (target.isEmpty() || target.equals(sender)) return;
         if (text.matches(".*(찍을게|찍는다|찍겠|한테 투표할|찍을 거|찍자).*"))
             promises.put(day + ":" + sender, target);
-        if (roles.containsKey(sender) && text.matches(".*(조사했|조사함|보호했|힐했).*")
+        if (roles.containsKey(sender) && text.matches(".*(조사했|조사함).*")
                 && !text.contains("설마") && !text.contains("?") && !text.contains("그제")) {
             String old = checks.putIfAbsent(day + ":" + sender, target);
             if (old != null && !old.equals(target)) {
@@ -102,6 +140,7 @@ final class ClaimTracker {
         } else if (promised != null) opinions.adjust(voter, -5, "투표 예고와 일치");
     }
 
+    void healConflict(String who,String reason) { conflicts.put(who,reason); }
     String role(String who) { return roles.getOrDefault(who, ""); }
     String conflict(String who) { return conflicts.getOrDefault(who, ""); }
     void report(int day, String text) { ownReports.putIfAbsent(day, text); }

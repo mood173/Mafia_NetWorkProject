@@ -4,6 +4,7 @@ package com.mafia.common.model;
 public record MatchRules(boolean dayFirst, boolean trial, boolean revote, boolean ghosts,
                          boolean limitHeal, int talk, int night, int vote, int defense,
                          int verdict, int difficulty) {
+    public static final MatchRules DEFAULT = new MatchRules(false,true,false,false,false,0,0,0,15,10,1);
     public static final MatchRules CLASSIC = new MatchRules(false,false,false,false,false,0,0,0,15,10,1);
     public static final MatchRules SOCIAL = new MatchRules(true,true,true,true,false,90,25,20,15,10,1);
 
