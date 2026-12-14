@@ -187,15 +187,13 @@ public final class RoomService {
         if (game != null) {
             synchronized (game) {
                 if (room.inProgress()) {
-                    // 사망자·밤 마피아는 PR10 방식(TEAM_CHAT)으로, 그 밖은 경탁 방식(canChat + chatMessage 기록)으로.
+                    // 채팅의 길은 여기서만 고른다.
+                    // 사망자: 규칙의 «사망자끼리 채팅»이 켜졌을 때만 사망자끼리(TEAM_CHAT DEAD), 꺼졌으면 거절.
+                    // 밤: 살아 있는 마피아끼리(TEAM_CHAT MAFIA). 낮 토론·투표·변론: 방 전체(CHAT, 판 기록).
                     boolean alive = game.alive().contains(from.name());
-                    if (!alive && room.rules.ghosts()) { // 경탁: 관전 채널 규칙이 켜져 있으면 [관전] CHAT
-                        for (String player : room.players()) if (!game.alive().contains(player))
-                            room.send(player, Message.of(MessageType.CHAT, "[관전] " + from.name(), text));
-                        return;
-                    }
                     if (!alive || game.phase() == Phase.NIGHT) {
-                        if (room.bots().contains(from)) throw new IllegalArgumentException("지금은 채팅할 수 없습니다");
+                        if (room.bots().contains(from) || (!alive && !room.rules.ghosts()))
+                            throw new IllegalArgumentException("지금은 채팅할 수 없습니다");
                         game.relayChat(from.name(), text);
                         return;
                     }

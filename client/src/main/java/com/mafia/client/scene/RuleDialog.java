@@ -9,7 +9,7 @@ import java.awt.*;
 final class RuleDialog {
     static void open(Component parent, MatchRules current, Connection connection) {
         JPanel grid = new JPanel(new GridLayout(0,2,10,6));
-        String[] labels = {"첫날 낮 시작", "최후변론 후 찬반 투표 (해제 시 즉시 처형)", "재투표 허용 (마지막 5초 잠금)", "사망자 전용 채팅", "연속 동일인 보호 금지"};
+        String[] labels = {"첫날 낮 시작", "최후변론 후 찬반 투표 (해제 시 즉시 처형)", "재투표 허용 (마지막 5초 잠금)", "사망자끼리 채팅", "연속 동일인 보호 금지"};
         JCheckBox[] flags = new JCheckBox[labels.length];
         for (int i=0;i<flags.length;i++) grid.add(flags[i]=new JCheckBox(labels[i]));
         grid.add(new JLabel("0초 = 서버 기본 시간"));

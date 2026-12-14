@@ -155,25 +155,72 @@ class TrialTest implements RoomChannel, PhaseTimer {
         assertEquals(6,game.alive().size());
     }
 
-    @Test void roomOptionsAndGhostChannelStayIsolated() {
-        record User(String name,List<Message> inbox) implements Session {
-            public void send(Message m){inbox.add(m);}
-        }
-        var users=names.stream().map(n->new User(n,new ArrayList<>())).toList();
-        var config=GameConfig.defaults();
-        var rooms=new RoomService(config,new GameSessionFactory(config,RoleCatalog.standard(),
-                DefaultCharacterService::new,this,new Random(5)),new RoomRegistry(new Random(5)));
+    private record User(String name,List<Message> inbox) implements Session {
+        public void send(Message m){inbox.add(m);}
+    }
+
+    /** 방 여섯 명을 만들고 주어진 규칙으로 판을 시작한다. 시민 순서대로 돌려준다. */
+    private List<User> roomGame(MatchRules rules, RoomService rooms, List<User> users) {
         rooms.create(users.get(0),"test","PUBLIC");
         for(var u:users.subList(1,6)) rooms.join(u,"1");
-        assertThrows(IllegalArgumentException.class,()->rooms.rules(users.get(1),MatchRules.SOCIAL.encode()));
-        rooms.rules(users.get(0),MatchRules.SOCIAL.encode());
+        rooms.rules(users.get(0),rules.encode());
         for(var u:users) rooms.ready(u,"true");
-        var civilians=users.stream().filter(u->u.inbox.contains(Message.of(ROLE,"CITIZEN"))).toList();
         game=(GameSession)rooms.gameOf("A");
+        return users.stream().filter(u->u.inbox.contains(Message.of(ROLE,"CITIZEN"))).toList();
+    }
+    private RoomService rooms() {
+        var config=GameConfig.defaults();
+        return new RoomService(config,new GameSessionFactory(config,RoleCatalog.standard(),
+                DefaultCharacterService::new,this,new Random(5)),new RoomRegistry(new Random(5)));
+    }
+    private List<User> users() { return names.stream().map(n->new User(n,new ArrayList<>())).toList(); }
+    private static MatchRules withGhosts(MatchRules r, boolean ghosts) {
+        return new MatchRules(r.dayFirst(),r.trial(),r.revote(),ghosts,r.limitHeal(),r.talk(),r.night(),
+                r.vote(),r.defense(),r.verdict(),r.difficulty());
+    }
+
+    @Test void ghostChatIsOffByDefaultInEveryPreset() {
+        assertFalse(MatchRules.DEFAULT.ghosts());
+        assertFalse(MatchRules.CLASSIC.ghosts());
+        assertFalse(MatchRules.SOCIAL.ghosts());
+    }
+
+    @Test void ghostChatOnGoesOnlyToTheDeadAsTeamChat() {
+        var users=users();
+        var rooms=rooms();
+        assertThrows(IllegalArgumentException.class,()->rooms.rules(users.get(1),MatchRules.SOCIAL.encode()));
+        var civilians=roomGame(withGhosts(MatchRules.SOCIAL,true),rooms,users);
         game.onPlayerLeft(civilians.get(0).name());
         game.onPlayerLeft(civilians.get(1).name());
         rooms.chat(civilians.get(0),"관전 테스트");
-        for(var u:users) assertEquals(civilians.subList(0,2).contains(u),
-                u.inbox.stream().anyMatch(m->m.type()==CHAT && m.field(1).equals("관전 테스트")));
+        var dead=Message.of(TEAM_CHAT,"DEAD",civilians.get(0).name(),"관전 테스트");
+        for(var u:users) {
+            assertEquals(civilians.subList(0,2).contains(u),u.inbox.contains(dead),u.name());
+            assertTrue(u.inbox.stream().noneMatch(m->m.type()==CHAT && m.field(1).equals("관전 테스트")),"CHAT으로 새지 않는다");
+            assertTrue(u.inbox.stream().noneMatch(m->m.fields().stream().anyMatch(f->f.contains("[관전"))),"[관전] 길은 없다");
+        }
+    }
+
+    @Test void ghostChatOffRejectsTheDead() {
+        var users=users();
+        var rooms=rooms();
+        var civilians=roomGame(MatchRules.SOCIAL,rooms,users);
+        game.onPlayerLeft(civilians.get(0).name());
+        assertThrows(IllegalArgumentException.class,()->rooms.chat(civilians.get(0),"말할 수 없음"));
+        for(var u:users) assertTrue(u.inbox.stream().noneMatch(m->m.fields().contains("말할 수 없음")));
+    }
+
+    @Test void dayTalkChatIsRecordedExactlyOnce() {
+        var users=users();
+        var rooms=rooms();
+        var civilians=roomGame(MatchRules.SOCIAL,rooms,users);
+        next.run();
+        assertEquals(Phase.DAY_TALK,game.phase());
+        rooms.chat(civilians.get(0),"낮 토론 한 줄");
+        // 마피아가 모두 나가 판이 끝나면 판 기록(HISTORY)이 남은 사람에게 간다
+        users.stream().filter(u->u.inbox.contains(Message.of(ROLE,"MAFIA"))).forEach(u->game.onPlayerLeft(u.name()));
+        assertEquals(Phase.GAME_END,game.phase());
+        assertEquals(1,civilians.get(1).inbox.stream()
+                .filter(m->m.type()==HISTORY && m.field(0).contains("낮 토론 한 줄")).count());
     }
 }
