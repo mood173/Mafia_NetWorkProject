@@ -10,7 +10,8 @@ import com.mafia.server.character.night.DefaultCharacterService;
 import com.mafia.server.character.role.RoleCatalog;
 import com.mafia.server.engine.GameConfig;
 import com.mafia.server.game.GameSessionFactory;
-import com.mafia.server.game.ScheduledPhaseTimer;
+import com.mafia.server.game.PhaseTimer;
+import com.mafia.common.model.RoleName;
 import com.mafia.server.net.GameServer;
 import com.mafia.server.net.SessionRegistry;
 import org.junit.jupiter.api.Test;
@@ -30,14 +31,34 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 final class RehearsalTest {
 
+    // 입력하지 않는 두 테스트 클라이언트가 마피아를 맡으면 마지막 세 명이 영원히 교착될 수 있다.
+    private static Random idleCitizens(GameConfig config) {
+        var deck=new ArrayList<RoleName>();
+        config.roleCounts().forEach((role,n)->{for(int i=0;i<n;i++) deck.add(role);});
+        for(int seed=0;seed<1000;seed++){
+            var order=new ArrayList<>(deck);
+            java.util.Collections.shuffle(order,new Random(seed));
+            if(order.get(0)==RoleName.CITIZEN && order.get(1)==RoleName.CITIZEN) return new Random(seed);
+        }
+        throw new AssertionError("리허설 직업 배정 실패");
+    }
+
     @Test
     void twoPeopleAndFourBotsPlayAFullGameThenReturnToTheLobby() throws Exception {
         // 밤·투표 1초, 결과·토론 0초. 사람은 행동하지 않으므로 그 몫은 시간 만료로 넘어간다.
         GameConfig config = new GameConfig(0, 6, 1, 0, 0, 1, GameConfig.defaults().roleCounts());
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+        // 봇이 변론과 찬반을 제출하는 데 필요한 2초를 보장하고 긴 대기만 압축한다.
+        PhaseTimer clock=new PhaseTimer(){
+            public long nowNanos(){return System.nanoTime();}
+            public Ticket schedule(int seconds,Runnable task) {
+                var future=scheduler.schedule(task,Math.min(3,seconds),TimeUnit.SECONDS);
+                return () -> future.cancel(false);
+            }
+        };
         SessionRegistry sessions = new SessionRegistry();
         RoomService rooms = new RoomService(config, new GameSessionFactory(config, RoleCatalog.standard(),
-                DefaultCharacterService::new, new ScheduledPhaseTimer(scheduler), new Random()), new RoomRegistry(new Random()));
+                DefaultCharacterService::new, clock, idleCitizens(config)), new RoomRegistry(new Random()));
         ExecutorService accept = Executors.newSingleThreadExecutor();
         List<AutoCloseable> opened = new ArrayList<>();
 
