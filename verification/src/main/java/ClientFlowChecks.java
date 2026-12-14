@@ -58,6 +58,7 @@ public final class ClientFlowChecks {
             snapshot("01-main");
             send(Message.of(MessageType.LOGIN_OK,"민준"));check(stream.current()==SceneId.LOBBY,"login response routes lobby");snapshot("02-lobby");
             send(Message.of(MessageType.ROOM_STATE,"1","연동 시연","PUBLIC","민준","민준:true,경탁:false"));
+            send(Message.of(MessageType.CHAT,"경탁","준비되면 시작할게요."));
             check(stream.current()==SceneId.ROOM&&stream.state().ready().size()==2,"room state rendered");snapshot("03-room");
             send(Message.of(MessageType.GAME_START,"민준,경탁,A,B,C,D"));send(Message.of(MessageType.ROLE,"MAFIA"));
             send(Message.of(MessageType.PHASE_CHANGE,"NIGHT","30"));

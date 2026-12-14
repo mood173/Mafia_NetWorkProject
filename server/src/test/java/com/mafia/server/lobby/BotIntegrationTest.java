@@ -158,4 +158,45 @@ final class BotIntegrationTest {
         BotClient duplicate = bots(1, 1).get(0);
         assertTrue(duplicate.awaitStopped(5000), "같은 이름의 봇은 로그인 거절 후 종료");
     }
+
+    @Test
+    void lastHumanLeavingClosesBotsAndDeletesRoom() throws Exception {
+        var a = player("userA");
+        a.send(MessageType.CREATE_ROOM, "empty", "PUBLIC");
+        a.awaitState("userA:false");
+        var bots = RoomBotFiller.fill("127.0.0.1", server.port(), 1, "", List.of("userA"));
+        opened.addAll(bots);
+        a.await(MessageType.ROOM_STATE, BotIntegrationTest::sixWithReadyBots);
+        a.send(MessageType.LEAVE_ROOM);
+        a.await(MessageType.ROOM_LEFT, m -> true);
+        a.send(MessageType.ROOM_LIST);
+        assertEquals("", a.await(MessageType.ROOM_LIST, m -> true).field(0));
+        for (var bot : bots) assertTrue(bot.awaitStopped(3000));
+    }
+
+    @Test
+    void disconnectedHostPassesControlToHumanEvenWhenBotJoinedFirst() throws Exception {
+        var a = player("host");
+        var b = player("1-9");
+        a.send(MessageType.CREATE_ROOM, "transfer", "PUBLIC");
+        a.awaitState("host:false");
+        var bot = bots(1, 1).get(0);
+        a.awaitState("host:false,1-1:true");
+        b.send(MessageType.JOIN_ROOM, "1");
+        b.awaitState("host:false,1-1:true,1-9:false");
+        a.close();
+        assertEquals("1-9", b.awaitState("1-1:true,1-9:false").field(3));
+        b.send(MessageType.ROOM_EVENTS, "2");
+        b.await(MessageType.ROOM_EVENTS, m -> m.field(0).equals("2"));
+        b.close();
+        assertTrue(bot.awaitStopped(3000));
+    }
+
+    @Test
+    void privateBotCannotEnterWithoutCode() throws Exception {
+        var host = player("host");
+        host.send(MessageType.CREATE_ROOM, "private", "PRIVATE");
+        host.await(MessageType.ROOM_CODE, m -> true);
+        assertTrue(bots(1, 1).get(0).awaitStopped(3000));
+    }
 }

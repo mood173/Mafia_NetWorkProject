@@ -27,12 +27,17 @@ final class GeminiClient implements LlmTextGenerator {
     private final String model;
     private final HttpClient http;
 
+    static boolean hasApiKey() {
+        return !readSetting("GEMINI_API_KEY").isBlank();
+    }
+
     GeminiClient() {
         this(readSetting("GEMINI_API_KEY"), readSetting("GEMINI_MODEL"));
     }
 
     /** OS 환경 변수를 우선 읽고, 없으면 현재/상위 디렉터리의 .env 파일에서 읽는다. */
     private static String readSetting(String key) {
+        if (Boolean.getBoolean("mafia.disableGemini")) return "";
         String env = System.getenv(key);
         if (env != null && !env.isBlank()) return env;
         for (Path candidate : List.of(Path.of(".env"), Path.of("..", ".env"))) {

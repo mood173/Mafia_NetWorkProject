@@ -9,12 +9,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
+
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * 마피아 룰 하네스, 봇 간 정보 격리, 발언 스케줄러(쿨다운·라운드 로빈), Gemini 파서 단위 테스트.
+ * 마피아 룰 하네스, 봇 간 정보 격리, 성격 배정과 호출 분산, Gemini 파서 단위 테스트.
  */
 final class LlmBotHarnessTest {
 
@@ -166,39 +166,13 @@ final class LlmBotHarnessTest {
     }
 
     @Test
-    void speakSchedulerEnforcesOpeningLimitUserReactiveRepliesAndStaggering() {
-        AtomicLong now = new AtomicLong(10_000L);
-        BotSpeakScheduler scheduler = new BotSpeakScheduler(now::get);
+    void schedulerVariesPersonalityAndStaggersActions() {
+        BotSpeakScheduler scheduler = new BotSpeakScheduler();
         scheduler.register("1-1");
         scheduler.register("1-2");
         scheduler.register("1-3");
-        scheduler.onDayTalkStarted(1);
-
-        // 라운드 로빈: 초반 오프닝 2회 중 첫 차례는 1-1만 허용
-        assertFalse(scheduler.tryAcquireSpeakTurn("1-2", false));
-        assertTrue(scheduler.tryAcquireSpeakTurn("1-1", false));
-
-        // 일반 오프닝 쿨다운(4초) 미만에서는 다음 차례인 1-2도 차단
-        now.addAndGet(2_500L);
-        assertFalse(scheduler.tryAcquireSpeakTurn("1-2", false));
-
-        // 폭풍 날은 2초 쿨다운이므로 2.5초 경과 시 2번째 오프닝(1-2) 허용
-        assertTrue(scheduler.tryAcquireSpeakTurn("1-2", true));
-
-        // 초반 오프닝 2회가 소진되면 시간이 지나도 봇끼리 추가 발언하지 않음
-        now.addAndGet(10_000L);
-        assertFalse(scheduler.tryAcquireSpeakTurn("1-3", false), "초반 2회 이후 사용자 채팅 없이는 대기해야 함");
-
-        // 사용자가 채팅을 치면(여러 봇이 동일 메시지를 중복 통지해도 1회만 반영) 반응형 발언권 2회 열림
-        scheduler.onUserChat("userA", "경찰 누구세요?");
-        scheduler.onUserChat("userA", "경찰 누구세요?");
-        assertTrue(scheduler.tryAcquireSpeakTurn("1-3", false), "사용자 채팅에 1-3이 이어서 답변");
-        now.addAndGet(2_000L);
-        assertTrue(scheduler.tryAcquireSpeakTurn("1-1", false), "반응형 2번째 답변(1-1) 허용");
-        now.addAndGet(5_000L);
-        assertFalse(scheduler.tryAcquireSpeakTurn("1-2", false), "반응형 2회 소진 후 다시 대기");
-
-        // 밤/투표 staggering 지연이 0.5~1.5초 범위로 봇별 분산되는지 확인
+        var draws = new java.util.HashSet<BotPersonality>();
+        for (int i = 0; i < 6; i++) assertTrue(draws.add(scheduler.nextPersonality()));
         long d1 = scheduler.nextActionDelayMillis("1-1");
         long d2 = scheduler.nextActionDelayMillis("1-2");
         long d3 = scheduler.nextActionDelayMillis("1-3");
@@ -218,7 +192,7 @@ final class LlmBotHarnessTest {
 
         BotMemory doctor = new BotMemory("1-2");
         doctor.setRole("DOCTOR");
-        doctor.recordMyNightAction(MessageType.DOCTOR_HEAL, "userA");
+        doctor.recordSubmittedAction(MessageType.DOCTOR_HEAL, "userA");
         doctor.onPhaseChange(Phase.DAY_RESULT, 3);
         doctor.onGameState(Phase.DAY_TALK, List.of("1-2", "userA", "userB"), 60);
         String doctorPrompt = BotHarness.buildChatPrompt(doctor.snapshot());
@@ -253,5 +227,19 @@ final class LlmBotHarnessTest {
         assertEquals("test-key-123", parsed.get("GEMINI_API_KEY"));
         assertEquals("gemini-2.5-flash", parsed.get("GEMINI_MODEL"));
         assertEquals("", parsed.get("EMPTY_KEY"));
+    }
+
+    @Test
+    void actionBudgetReservesTimeAndBypassesGeminiWhenShort() {
+        var memory = new BotMemory("1-1");
+        memory.setRole("POLICE");
+        memory.onGameState(Phase.NIGHT, List.of("1-1", "A"), 4);
+        var llm = new StubLlm(true, "A");
+        var strategy = new LlmBotStrategy(llm, new RandomBotStrategy(new Random(1)));
+        assertTrue(strategy.decideAction(memory.snapshot(), 0).isEmpty());
+        assertEquals("A", strategy.decideAction(memory.snapshot(), 3000).orElseThrow().field(0));
+        assertEquals(0, llm.calls.get());
+        assertTrue(strategy.decideAction(memory.snapshot(), 3400).isPresent());
+        assertEquals(2600, llm.lastTimeoutMs);
     }
 }

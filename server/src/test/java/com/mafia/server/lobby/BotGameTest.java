@@ -90,30 +90,33 @@ final class BotGameTest {
             accept.submit(() -> { try { server.start(); } catch (IOException e) { throw new UncheckedIOException(e); } });
             LobbyNetworkTest.Client a = new LobbyNetworkTest.Client("userA", server.port());
             opened.add(a);
+            LobbyNetworkTest.Client b = new LobbyNetworkTest.Client("userB", server.port());
+            opened.add(b);
             a.send(MessageType.CREATE_ROOM, "다시하기", "PUBLIC");
             a.awaitState("userA:false");
-            List<BotClient> bots = RoomBotFiller.fill("127.0.0.1", server.port(), 1, "", List.of("userA"));
+            b.send(MessageType.JOIN_ROOM, "1");
+            b.awaitState("userA:false,userB:false");
+            List<BotClient> bots = RoomBotFiller.fill("127.0.0.1", server.port(), 1, "", List.of("userA", "userB"));
             opened.addAll(bots);
-            a.await(MessageType.ROOM_STATE, m -> m.field(4).split(",").length == 6 && count(m.field(4), ":true") == 5);
+            a.await(MessageType.ROOM_STATE, m -> count(m.field(4), ":true") == 4);
             a.send(MessageType.READY, "true");
+            b.send(MessageType.READY, "true");
 
-            // 마피아가 나가면 시민 승리로 판이 바로 끝난다.
-            boolean iAmMafia = a.await(MessageType.ROLE, m -> true).field(0).equals("MAFIA");
-            int readyBots;
-            if (iAmMafia) {
-                a.send(MessageType.LEAVE_ROOM);
-                a.await(MessageType.ROOM_LEFT, m -> true);
-                a.send(MessageType.JOIN_ROOM, "1"); // 끝난 방에 다시 들어갈 수 있다
-                readyBots = 5;
+            // 한 명 이상의 실제 사용자가 남아 있으면 봇도 다음 판을 준비한다.
+            boolean aMafia = a.await(MessageType.ROLE, m -> true).field(0).equals("MAFIA");
+            boolean bMafia = b.await(MessageType.ROLE, m -> true).field(0).equals("MAFIA");
+            LobbyNetworkTest.Client observer = aMafia ? b : a;
+            int readyBots = aMafia || bMafia ? 4 : 3;
+            if (aMafia || bMafia) {
+                (aMafia ? a : b).send(MessageType.LEAVE_ROOM);
             } else {
                 for (BotClient bot : bots) assertTrue(bot.awaitRole(5000), bot.name());
-                bots.stream().filter(b -> b.role().equals("MAFIA")).findFirst().orElseThrow().close();
-                a.await(MessageType.GAME_END, m -> m.field(0).equals("CITIZEN"));
-                readyBots = 4;
+                bots.stream().filter(bot -> bot.role().equals("MAFIA")).findFirst().orElseThrow().close();
             }
-            Message waiting = a.await(MessageType.ROOM_STATE,
-                    m -> m.field(4).contains("userA:false") && count(m.field(4), ":true") == readyBots);
-            assertEquals(readyBots + 1, waiting.field(4).split(",").length, waiting.field(4));
+            observer.await(MessageType.GAME_END, m -> m.field(0).equals("CITIZEN"));
+            Message waiting = observer.await(MessageType.ROOM_STATE,
+                    m -> m.field(4).contains(observer.name + ":false") && count(m.field(4), ":true") == readyBots);
+            assertEquals(5, waiting.field(4).split(",").length, waiting.field(4));
         } finally {
             for (AutoCloseable c : opened) c.close();
             accept.shutdownNow();

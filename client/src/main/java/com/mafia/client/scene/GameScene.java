@@ -58,6 +58,12 @@ public final class GameScene implements Scene {
     public void onMessage(Message m){
         render();chat.accept(m);
         switch(m.type()){
+            case RESUME -> {
+                boolean submitted = Boolean.parseBoolean(m.field(0));
+                abilities.restore(state.phase() == Phase.NIGHT && submitted);
+                votes.restore(state.phase() == Phase.VOTE && submitted);
+                notice.append("재접속 완료 · 현재 단계와 제출 상태를 복구했습니다.\n");
+            }
             case ERROR -> {
                 Rejection rejection=Rejection.from(m);
                 notice.append(rejection.reason()+"\n");

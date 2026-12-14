@@ -11,7 +11,7 @@ import java.util.Random;
 /**
  * Gemini 무료 API + 마피아 룰 하네스 기반 봇 전략.
  * API 키 미설정, 타임아웃(일반 4초 / 폭풍 2초), HTTP 429·오류, 하네스 검증 실패 시
- * 재시도 없이 즉시 폴백(밤·투표는 RandomBotStrategy, 토론 채팅은 발화 생략)한다.
+ * 모델 호출 실패 시 토론은 검증된 초안, 게임 행동은 로컬 추리로 이어간다.
  */
 final class LlmBotStrategy {
     static final long NORMAL_TIMEOUT_MS = 4_000L;
@@ -37,10 +37,25 @@ final class LlmBotStrategy {
      * 밤 능력 또는 투표 행동을 결정한다.
      * LLM 호출 실패·타임아웃·하네스 검증 실패 시 재시도 없이 즉시 RandomBotStrategy로 폴백한다.
      */
+    Optional<Message> randomAction(BotMemory.Snapshot snapshot) {
+        return fallback.act(snapshot.name(), snapshot.role(), snapshot.phase(), snapshot.alive());
+    }
+
     Optional<Message> decideAction(BotMemory.Snapshot snapshot) {
+        return decideAction(snapshot, snapshot.remainingSeconds() * 1000L);
+    }
+
+    Optional<Message> decideAction(BotMemory.Snapshot snapshot, long remainingMs) {
+        return decideAction(snapshot, remainingMs,
+                BotHarness.validTargets(snapshot.name(), snapshot.role(), snapshot.phase(), snapshot.alive()), "");
+    }
+
+    Optional<Message> decideAction(BotMemory.Snapshot snapshot, long remainingMs,
+                                   List<String> validTargets, String context) {
+        if (remainingMs <= 0 || !snapshot.isAlive()) return Optional.empty();
+        if (remainingMs <= 3000) return randomAction(snapshot);
         Optional<MessageType> typeOpt = BotHarness.actionType(snapshot.role(), snapshot.phase());
         if (typeOpt.isEmpty()) return Optional.empty();
-        List<String> validTargets = BotHarness.validTargets(snapshot.name(), snapshot.role(), snapshot.phase(), snapshot.alive());
         if (validTargets.isEmpty()) return Optional.empty();
 
         if (!llm.isConfigured()) {
@@ -48,32 +63,24 @@ final class LlmBotStrategy {
         }
 
         MessageType type = typeOpt.get();
-        String prompt = BotHarness.buildActionPrompt(snapshot, type, validTargets);
-        long timeoutMs = snapshot.isStorm() ? STORM_TIMEOUT_MS : NORMAL_TIMEOUT_MS;
+        String prompt = context + "\n" + BotHarness.buildActionPrompt(snapshot, type, validTargets);
+        long timeoutMs = Math.min(remainingMs - 800, snapshot.isStorm() ? STORM_TIMEOUT_MS : NORMAL_TIMEOUT_MS);
         Optional<String> raw = llm.generate(prompt, timeoutMs);
         if (raw.isPresent()) {
-            Optional<String> validated = BotHarness.validateTarget(raw.get(), validTargets);
+            Optional<String> validated = BotHarness.validateTarget(raw.get(), validTargets, snapshot.roster());
             if (validated.isPresent()) {
                 return Optional.of(Message.of(type, validated.get()));
             }
         }
-        return fallback.act(snapshot.name(), snapshot.role(), snapshot.phase(), snapshot.alive());
+        return context.isBlank() ? randomAction(snapshot) : Optional.empty();
     }
 
-    /**
-     * 낮 토론 발언을 생성한다.
-     * 발언 허용 여부(초반 2회 + 사용자 채팅 반응형)는 BotSpeakScheduler가 조율하며,
-     * LLM 미설정·호출 실패·하네스 검증 실패 시 발화를 생략한다.
-     */
-    Optional<Message> decideChat(BotMemory.Snapshot snapshot) {
-        if (!llm.isConfigured()) return Optional.empty();
-        if (snapshot.phase() != Phase.DAY_TALK || !snapshot.isAlive()) return Optional.empty();
-
-        String prompt = BotHarness.buildChatPrompt(snapshot);
-        long timeoutMs = snapshot.isStorm() ? STORM_TIMEOUT_MS : NORMAL_TIMEOUT_MS;
-        Optional<String> raw = llm.generate(prompt, timeoutMs);
-        if (raw.isEmpty()) return Optional.empty();
-        return BotHarness.validateChat(raw.get(), snapshot)
-                .map(text -> Message.of(MessageType.CHAT, text));
+    String dialogue(BotMemory.Snapshot snapshot, BotDecisionEngine.Plan plan, long budget) {
+        // 조사 결과와 공개 약속은 모델이 사실 관계를 바꾸지 못하게 고정한다.
+        if (!llm.isConfigured() || plan.claim() || plan.line().startsWith("그때 말한 건") || plan.intent() == SpeechIntent.PERSUADE
+                || budget < 600 || snapshot.phase() != Phase.DAY_TALK || !snapshot.isAlive())
+            return plan.line();
+        return llm.generate(BotHarness.dialoguePrompt(snapshot, plan), budget)
+                .flatMap(raw -> BotHarness.validateDialogue(raw, snapshot, plan)).orElse(plan.line());
     }
 }

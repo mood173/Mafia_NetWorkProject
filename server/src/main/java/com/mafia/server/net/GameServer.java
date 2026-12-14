@@ -37,7 +37,7 @@ public final class GameServer implements AutoCloseable {
     private void departed(ClientHandler client) {
         cleanup.execute(()->{
             try { onLeft.accept(client); }
-            finally { synchronized(client) { sessions.remove(client.name(),client); } clients.remove(client); if(!open.get()&&clients.isEmpty()) cleanup.shutdown(); }
+            finally { client.removeUnlessReserved(sessions); clients.remove(client); if(!open.get()&&clients.isEmpty()) cleanup.shutdown(); }
         });
     }
     public synchronized void close() {

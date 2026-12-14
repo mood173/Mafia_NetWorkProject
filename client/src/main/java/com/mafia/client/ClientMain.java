@@ -3,7 +3,7 @@ import com.mafia.client.net.*;
 import com.mafia.client.stream.*;
 import com.mafia.client.scene.*;
 import com.mafia.client.game.*;
-import com.mafia.client.demo.*;
+import com.mafia.client.ui.*;
 import com.mafia.common.protocol.MessageCodec;
 import javax.swing.*;
 
@@ -16,14 +16,16 @@ public final class ClientMain {
     private static void assemble(String[] args){
         java.util.List<String> options=java.util.List.of(args);boolean demo=options.contains("--demo");
         SocketConnection socket=options.contains("--offline")?null:new SocketConnection(new MessageCodec(),SwingUtilities::invokeLater);
-        Connection connection=socket==null?new OfflineConnection():socket;
+        Connection connection=socket==null?new OfflineConnection():new GameConnection(socket);
         GameStream stream=new GameStream(new JFrame("마피넷"));
         var scenes=stream.scenes();var state=stream.state();
         scenes.register(SceneId.MAIN,new MainScene(connection));
         scenes.register(SceneId.LOBBY,new LobbyScene(connection));
         // 테스트 봇 버튼은 실제 서버에 연결할 때만 둔다.
-        scenes.register(SceneId.ROOM,new RoomScene(state,connection,socket==null?null:com.mafia.client.bot.RoomBotFiller.forRoom(socket,state)));
-        scenes.register(SceneId.GAME,new GameScene(state,connection,new PhaseBanner(state),new VotePanel(state,connection),new DemoAbilityPanel(state,connection),new DemoChatPanel(connection),demo));
+        var bots = socket == null ? null : new com.mafia.client.bot.RoomBotFiller(socket, state);
+        if (bots != null) stream.onRoomExit(bots::close);
+        scenes.register(SceneId.ROOM, new RoomScene(state, connection, bots));
+        scenes.register(SceneId.GAME,new GameScene(state,connection,new PhaseBanner(state),new VotePanel(state,connection),new AbilityPanel(state,connection),new ChatPanel(connection),demo));
         scenes.register(SceneId.RESULT,new ResultScene(state,connection,stream::returnToRoom));
         WiringCheck.orFail(scenes);connection.setListener(stream);stream.start(SceneId.MAIN);
     }

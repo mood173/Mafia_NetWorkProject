@@ -26,7 +26,9 @@ public final class Room implements RoomChannel {
     private final String code;
     private final CopyOnWriteArrayList<Session> members = new CopyOnWriteArrayList<>();
     private final Map<String, Boolean> ready = new HashMap<>();
+    private final java.util.Set<Session> bots = new java.util.concurrent.CopyOnWriteArraySet<>();
     private GameSession game;
+    private ConversationDirector director;
     private int eventCount; // 한 판의 사건 횟수. 방장이 대기방에서 정한다
 
     Room(int id, String title, boolean privateRoom, String code) {
@@ -47,14 +49,24 @@ public final class Room implements RoomChannel {
         ready.put(player.name(), false);
     }
 
+    void replace(Session old, Session replacement) {
+        members.set(members.indexOf(old), replacement);
+    }
+
     void remove(Session player) {
         members.remove(player);
+        bots.remove(player);
         ready.remove(player.name());
     }
 
     int eventCount() { return eventCount; }
     void setEventCount(int count) { eventCount = count; }
-    String host() { return members.get(0).name(); }
+    void markBot(Session session) { bots.add(session); }
+    boolean onlyBots() { return !members.isEmpty() && bots.size() == members.size(); }
+    List<Session> bots() { return List.copyOf(bots); }
+    String host() {
+        return members.stream().filter(p -> !bots.contains(p)).findFirst().orElseThrow().name();
+    }
 
     /** ROOM_EVENTS: 이 방의 사건 횟수 */
     Message events() { return Message.of(MessageType.ROOM_EVENTS, Integer.toString(eventCount)); }
@@ -63,7 +75,20 @@ public final class Room implements RoomChannel {
 
     boolean allReady() { return ready.values().stream().allMatch(Boolean::booleanValue); }
 
-    void startGame(GameSession session) { game = session; }
+    void startGame(GameSession session) {
+        game = session;
+        director = new ConversationDirector(this, session);
+    }
+
+    void humanChat(Session sender) { director.humanChat(sender); }
+
+    void discuss(Session sender, Message message) {
+        if (game == null) return;
+        synchronized (game) {
+            if (game.phase() == Phase.DAY_TALK && game.canChat(sender.name()))
+                director.receive(sender, message);
+        }
+    }
 
     boolean inProgress() { return game != null && game.phase() != Phase.GAME_END; }
 
@@ -74,6 +99,7 @@ public final class Room implements RoomChannel {
     void resetIfFinished() {
         if (game == null || inProgress()) return;
         game = null;
+        director = null;
         ready.replaceAll((name, value) -> false);
     }
 
@@ -86,7 +112,7 @@ public final class Room implements RoomChannel {
                 .map(p -> p.name() + ":" + ready.getOrDefault(p.name(), false))
                 .collect(Collectors.joining(","));
         return Message.of(MessageType.ROOM_STATE, Integer.toString(id), title,
-                privateRoom ? "PRIVATE" : "PUBLIC", members.get(0).name(), entries);
+                privateRoom ? "PRIVATE" : "PUBLIC", host(), entries);
     }
 
     @Override
@@ -96,6 +122,8 @@ public final class Room implements RoomChannel {
 
     @Override
     public void broadcast(Message message) {
+        if (message.type() == MessageType.PHASE_CHANGE && director != null)
+            director.phase(message.field(0), Integer.parseInt(message.field(1)));
         for (Session member : members) member.send(message);
     }
 

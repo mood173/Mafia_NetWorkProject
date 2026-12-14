@@ -44,6 +44,7 @@ public final class GameSession implements GameEventHandler {
     private PhaseTimer.Ticket phaseTimeout;
     private long phaseRevision;
     private long phaseDeadlineNanos;
+    private Message finalResult;
     private boolean started;
     private boolean deferringNightCompletion;
     private long deferredNightCompletion = -1;
@@ -294,7 +295,8 @@ public final class GameSession implements GameEventHandler {
         String reveal = roles.entrySet().stream()
                 .map(entry -> entry.getKey() + ":" + entry.getValue().name())
                 .collect(Collectors.joining(","));
-        channel.broadcast(Message.of(MessageType.GAME_END, winner.get().name(), reveal));
+        finalResult = Message.of(MessageType.GAME_END, winner.get().name(), reveal);
+        channel.broadcast(finalResult);
         return true;
     }
 
@@ -334,6 +336,21 @@ public final class GameSession implements GameEventHandler {
         if (phaseTimeout == null) return;
         phaseTimeout.cancel();
         phaseTimeout = null;
+    }
+
+    /** 현재 단계와 본인에게 허용된 정보만 복구한다. */
+    public synchronized void restore(String player) {
+        boolean acted = switch (phase) {
+            case NIGHT -> nightTargets.containsKey(player);
+            case VOTE -> votes.containsKey(player);
+            default -> false;
+        };
+        channel.send(player, Message.of(MessageType.ROLE, roles.get(player).name().name()));
+        channel.send(player, Message.of(MessageType.GAME_STATE, phase.name(),
+                String.join(",", alive), Integer.toString(remainingSeconds())));
+        events.active().ifPresent(e -> channel.send(player, Message.of(MessageType.EVENT, e.code(), e.description())));
+        channel.send(player, Message.of(MessageType.RESUME, Boolean.toString(acted)));
+        if (finalResult != null) channel.send(player, finalResult);
     }
 
     private void broadcastState() {

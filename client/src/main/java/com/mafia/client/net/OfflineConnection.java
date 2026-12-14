@@ -23,6 +23,7 @@ public final class OfflineConnection implements Connection {
         System.out.println("[Offline] send " + message);
         Message reply = switch (message.type()) {
             case LOGIN -> Message.of(MessageType.LOGIN_OK, message.field(0));
+            case ROOM_PAGE -> Message.of(MessageType.ROOM_PAGE, "1", "1", "");
             case ROOM_LIST -> Message.of(MessageType.ROOM_LIST, "");
             default -> Message.of(MessageType.SYSTEM_CHAT, "오프라인: " + message.type() + " 처리 안 함");
         };

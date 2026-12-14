@@ -8,6 +8,12 @@ import com.mafia.server.game.GameSession;
 import com.mafia.server.game.GameSessionFactory;
 import com.mafia.server.game.event.EventDirector;
 import com.mafia.server.net.Session;
+import com.mafia.server.net.ClientHandler;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -23,23 +29,58 @@ import java.util.stream.Collectors;
  */
 public final class RoomService {
     private static final int MAX_TITLE_LENGTH = 24;
-    private static final int MAX_CHAT_LENGTH = 500;
+    private static final int MAX_CHAT_LENGTH = com.mafia.common.model.RoomRules.MAX_CHAT_LENGTH;
 
+    private record Ticket(String key, GameSession game) {}
+    private record Pending(ClientHandler old, GameSession game, long deadline) {}
+    private final Map<Session, Ticket> tickets = new HashMap<>();
+    private final Map<String, Pending> pending = new HashMap<>();
+    private final long graceMillis;
     private final GameConfig config;
     private final GameSessionFactory games;
     private final RoomRegistry registry;
 
     /** 필요한 것은 전부 밖(조립 지점)에서 받는다. */
     public RoomService(GameConfig config, GameSessionFactory games, RoomRegistry registry) {
+        this(config, games, registry, 10_000);
+    }
+
+    RoomService(GameConfig config, GameSessionFactory games, RoomRegistry registry, long graceMillis) {
+        this.graceMillis = graceMillis;
         this.config = config;
         this.games = games;
         this.registry = registry;
     }
 
+    // 최대 24자 방제와 숫자 필드를 포함해도 한 응답이 8192자 이내다.
+    static final int PAGE_SIZE = 100;
+
     public synchronized void roomList(Session from) {
-        String list = registry.all().stream().filter(r -> !r.isPrivate())
+        sendPage(from, 1, true);
+    }
+
+    public synchronized void roomPage(Session from, String raw) {
+        int page;
+        try { page = Integer.parseInt(raw); }
+        catch (NumberFormatException e) { throw new IllegalArgumentException("잘못된 페이지 번호"); }
+        sendPage(from, page, false);
+    }
+
+    private void sendPage(Session from, int requested, boolean legacy) {
+        var rooms = registry.all().stream().filter(r -> !r.isPrivate()).toList();
+        int pages = Math.max(1, (rooms.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        int page = Math.max(1, Math.min(requested, pages));
+        String list = rooms.stream().skip((long)(page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
                 .map(Room::listing).collect(Collectors.joining(";"));
-        from.send(Message.of(MessageType.ROOM_LIST, list));
+        from.send(legacy ? Message.of(MessageType.ROOM_LIST, list)
+                : Message.of(MessageType.ROOM_PAGE, Integer.toString(page), Integer.toString(pages), list));
+    }
+
+    public synchronized void joinBot(Session from, String roomId, String code) {
+        Room room = registry.byId(Integer.parseInt(roomId))
+                .filter(r -> r.code().equals(code))
+                .orElseThrow(() -> new IllegalArgumentException("방 번호 또는 코드가 올바르지 않습니다"));
+        enter(from, room, true);
     }
 
     public synchronized void create(Session from, String title, String kind) {
@@ -76,22 +117,82 @@ public final class RoomService {
 
     /** 연결이 끊긴 사용자 정리. GameServer의 종료 콜백에서 부른다. */
     public synchronized void disconnected(Session from) {
-        if (from.name() != null) exit(from);
+        if (from.name() == null) return;
+        Ticket ticket = tickets.remove(from);
+        Room room = registry.of(from.name()).orElse(null);
+        if (room == null) return;
+        if (ticket == null || ticket.game() != room.game() || !room.inProgress()
+                || !(from instanceof ClientHandler client)) {
+            exit(from);
+            return;
+        }
+        client.reserve();
+        Pending held = new Pending(client, ticket.game(), System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(graceMillis));
+        pending.put(ticket.key(), held);
+        CompletableFuture.delayedExecutor(graceMillis, TimeUnit.MILLISECONDS)
+                .execute(() -> expire(ticket.key(), held));
+    }
+
+    private synchronized void expire(String key, Pending held) {
+        if (!pending.remove(key, held)) return;
+        try { exit(held.old()); }
+        finally { held.old().release(); }
+    }
+
+    public synchronized void issueKey(Session from) {
+        Room room = roomOf(from);
+        if (!room.inProgress() || room.bots().contains(from))
+            throw new IllegalArgumentException("게임 중인 참가자만 복귀 키를 받을 수 있습니다");
+        grant(from, room.game());
+    }
+
+    private void grant(Session from, GameSession game) {
+        String key = UUID.randomUUID().toString();
+        tickets.put(from, new Ticket(key, game));
+        from.send(Message.of(MessageType.RESUME_KEY, key));
+    }
+
+    public synchronized void resume(Session from, String key) {
+        Pending held = pending.get(key);
+        if (held == null || System.nanoTime() - held.deadline() >= 0
+                || !(from instanceof ClientHandler current) || !current.takeOver(held.old()))
+            throw new IllegalArgumentException("복귀할 수 없는 연결입니다");
+        pending.remove(key);
+        Room room = roomOf(current);
+        // 타이머가 복구 메시지 중간에 다음 단계로 넘어가지 않도록 한다.
+        synchronized (held.game()) {
+            room.replace(held.old(), current);
+            grant(current, held.game());
+            current.send(room.state());
+            held.game().restore(current.name());
+        }
     }
 
     /**
      * 방 채팅. 대기방과 게임 종료 뒤에는 누구나, 진행 중에는 GameSession 규칙
      * (생존자, 낮 토론·투표 단계)을 따른다. 같은 방에만 방송한다.
      */
+    public synchronized void discussion(Session from, Message message) {
+        registry.of(from.name()).ifPresent(room -> room.discuss(from, message));
+    }
+
     public synchronized void chat(Session from, String text) {
         Room room = roomOf(from);
         if (text.isBlank() || text.length() > MAX_CHAT_LENGTH)
             throw new IllegalArgumentException("채팅은 1~" + MAX_CHAT_LENGTH + "자입니다");
-        if (room.inProgress() && !room.game().canChat(from.name()))
-            throw new IllegalArgumentException("지금은 채팅할 수 없습니다 (생존자만 낮 토론·투표 중 가능)");
-        // 진행 중이면 그날의 사건이 전달 모양을 바꿀 수 있으므로 판에게 묻는다 (가면무도회)
-        room.broadcast(room.inProgress() ? room.game().chatMessage(from.name(), text)
-                : Message.of(MessageType.CHAT, from.name(), text));
+        GameSession game = room.game();
+        if (game != null) {
+            synchronized (game) {
+                if (room.inProgress()) {
+                    if (!game.canChat(from.name()) || room.bots().contains(from))
+                        throw new IllegalArgumentException("지금은 채팅할 수 없습니다");
+                    room.humanChat(from);
+                    room.broadcast(game.chatMessage(from.name(), text));
+                    return;
+                }
+            }
+        }
+        room.broadcast(Message.of(MessageType.CHAT, from.name(), text));
     }
 
     public synchronized void ready(Session from, String value) {
@@ -142,11 +243,16 @@ public final class RoomService {
     }
 
     private void enter(Session player, Room room) {
+        enter(player, room, false);
+    }
+
+    private void enter(Session player, Room room, boolean bot) {
         requireOutsideRoom(player);
         room.resetIfFinished(); // 끝난 방은 대기방으로 돌아가 다시 들어올 수 있다
         if (room.game() != null) throw new IllegalArgumentException("이미 게임을 시작한 방입니다");
         if (room.size() >= config.roomCapacity()) throw new IllegalArgumentException("방이 가득 찼습니다");
         room.add(player);
+        if (bot) room.markBot(player);
         registry.enter(player.name(), room);
         room.broadcast(Message.of(MessageType.PLAYER_JOIN, player.name()));
         room.broadcast(room.state());
@@ -158,9 +264,18 @@ public final class RoomService {
     private boolean exit(Session player) {
         Room room = registry.of(player.name()).orElse(null);
         if (room == null) return false;
+        tickets.remove(player);
         room.remove(player);
         registry.exit(player.name());
         if (room.game() != null) room.game().onPlayerLeft(player.name());
+        if (room.onlyBots()) {
+            for (Session bot : room.bots()) {
+                room.remove(bot);
+                registry.exit(bot.name());
+                if (room.game() != null) room.game().onPlayerLeft(bot.name());
+                bot.send(Message.of(MessageType.ROOM_LEFT, Integer.toString(room.id())));
+            }
+        }
         room.resetIfFinished(); // 남은 사람에게 보낼 ROOM_STATE가 지난 판의 준비 표시를 담지 않게
         player.send(Message.of(MessageType.ROOM_LEFT, Integer.toString(room.id())));
         if (room.size() == 0) {

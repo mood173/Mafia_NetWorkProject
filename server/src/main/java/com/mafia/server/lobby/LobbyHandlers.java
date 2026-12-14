@@ -14,6 +14,12 @@ public final class LobbyHandlers {
     }
 
     public static void register(MessageRouter router, RoomService rooms) {
+        for (MessageType type : java.util.List.of(MessageType.TYPING, MessageType.TALK_BID, MessageType.TALK_LINE))
+            router.register(type, guarded(rooms::discussion));
+        router.register(MessageType.RESUME_KEY, guarded((from, m) -> rooms.issueKey(from)));
+        router.register(MessageType.RESUME, guarded((from, m) -> rooms.resume(from, m.field(0))));
+        router.register(MessageType.ROOM_PAGE, guarded((from, m) -> rooms.roomPage(from, m.field(0))));
+        router.register(MessageType.JOIN_BOT, guarded((from, m) -> rooms.joinBot(from, m.field(0), m.field(1))));
         router.register(MessageType.ROOM_LIST, guarded((from, m) -> rooms.roomList(from)));
         router.register(MessageType.CREATE_ROOM, guarded((from, m) -> rooms.create(from, m.field(0), m.field(1))));
         router.register(MessageType.JOIN_ROOM, guarded((from, m) -> rooms.join(from, m.field(0))));

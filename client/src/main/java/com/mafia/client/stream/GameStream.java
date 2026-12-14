@@ -18,6 +18,8 @@ public final class GameStream implements MessageListener {
     private final ClientState state=new ClientState();
     private final StreamManager flow=new StreamManager();
     private SceneId current;
+    private Runnable roomCleanup = () -> {};
+    public void onRoomExit(Runnable cleanup) { roomCleanup = cleanup; }
     public GameStream(JFrame frame){this.frame=frame;}
     public SceneRegistry scenes(){return scenes;} public ClientState state(){return state;}
     public SceneId current(){return current;} public StreamManager manager(){return flow;}
@@ -39,6 +41,7 @@ public final class GameStream implements MessageListener {
     public void onMessage(Message message) {
         if(!SwingUtilities.isEventDispatchThread()){SwingUtilities.invokeLater(()->onMessage(message));return;}
         try {
+            if (message.type() == MessageType.ROOM_LEFT) roomCleanup.run();
             state.apply(message); SceneId next=sceneFor(flow.accept(message)); go(next);
             scenes.get(current).onMessage(message);
         } catch(IllegalArgumentException e) {
@@ -52,6 +55,7 @@ public final class GameStream implements MessageListener {
     }
     public void onDisconnected() {
         if(!SwingUtilities.isEventDispatchThread()){SwingUtilities.invokeLater(this::onDisconnected);return;}
+        roomCleanup.run();
         flow.disconnected();state.reset();go(SceneId.MAIN);
         scenes.get(current).onMessage(Rejection.of("서버 연결이 끊겼습니다").toMessage());
     }

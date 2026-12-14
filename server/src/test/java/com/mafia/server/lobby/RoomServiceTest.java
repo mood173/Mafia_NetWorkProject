@@ -263,4 +263,28 @@ final class RoomServiceTest {
         rooms.chat(left.get(0), "수고했어요");
         assertEquals(List.of(left.get(0).name, "수고했어요"), left.get(1).last(MessageType.CHAT).fields());
     }
+
+    @Test
+    void pagesStayWithinWireLimitAndNeverExposePrivateRooms() {
+        var viewer = new FakeSession("viewer");
+        rooms.create(new FakeSession("owner"), "hidden", "PRIVATE");
+        for (int i = 0; i < 310; i++) {
+            rooms.create(new FakeSession("p" + i), "가".repeat(24), "PUBLIC");
+        }
+        var codec = new com.mafia.common.protocol.MessageCodec();
+        var ids = new java.util.HashSet<String>();
+        for (int page = 1; page <= 4; page++) {
+            rooms.roomPage(viewer, Integer.toString(page));
+            var msg = viewer.last(MessageType.ROOM_PAGE);
+            assertEquals("4", msg.field(1));
+            assertEquals(Integer.toString(page), msg.field(0));
+            assertFalse(codec.encode(msg).contains("hidden"));
+            for (String entry : msg.field(2).split(";")) assertTrue(ids.add(entry.split(",")[0]));
+        }
+        assertEquals(310, ids.size());
+        rooms.roomPage(viewer, "999");
+        assertEquals("4", viewer.last(MessageType.ROOM_PAGE).field(0));
+        rooms.roomList(viewer);
+        assertDoesNotThrow(() -> codec.encode(viewer.last(MessageType.ROOM_LIST)));
+    }
 }
