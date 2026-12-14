@@ -1,4 +1,4 @@
-package com.mafia.client.demo;
+package com.mafia.client.ui;
 
 import com.mafia.client.net.Connection;
 import com.mafia.client.net.MessageListener;
@@ -13,7 +13,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-final class DemoChatPanelTest {
+final class ChatPanelTest {
 
     @Test
     void enterInInputSendsChatAndClearsInput() throws Exception {
@@ -25,7 +25,7 @@ final class DemoChatPanelTest {
             public void close() { }
         };
         SwingUtilities.invokeAndWait(() -> {
-            DemoChatPanel panel = new DemoChatPanel(capture);
+            ChatPanel panel = new ChatPanel(capture);
             JTextField input = findInput(panel);
 
             input.setText("저는 1-3이 의심됩니다");
@@ -33,6 +33,9 @@ final class DemoChatPanelTest {
             assertEquals(List.of(Message.of(MessageType.CHAT, "저는 1-3이 의심됩니다")), sent);
             assertEquals("", input.getText());
 
+            input.setText("a".repeat(501));
+            input.postActionEvent();
+            assertEquals(1, sent.size());
             input.setText("   ");
             input.postActionEvent();
             assertEquals(1, sent.size(), "빈 채팅은 보내지 않는다");

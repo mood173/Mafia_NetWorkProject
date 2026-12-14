@@ -39,6 +39,7 @@ public final class ClientState {
                 updatePhase(m.field(0),m.field(2)); alive.clear();
                 if(!m.field(1).isEmpty()) alive.addAll(Arrays.asList(m.field(1).split(",")));
             }
+            case RESUME_KEY -> { if ("restoring".equals(m.field(0))) todayEvent=""; }
             case EVENT -> todayEvent=m.field(1);
             case PLAYER_DIED -> alive.remove(m.field(0));
             case GAME_END -> { winner=m.field(0); reveal=m.field(1); phase=Phase.GAME_END; deadline=0; todayEvent=""; }

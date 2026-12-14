@@ -7,6 +7,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -26,8 +28,33 @@ final class BotMemory {
     private Phase phase = Phase.WAITING;
     private int phaseRevision;
     private int day;
-    private int remainingSeconds;
+    private long deadlineNanos;
+    private String submittedTarget = "";
+
+    synchronized long remainingMillis() {
+        return Math.max(0, (deadlineNanos - System.nanoTime()) / 1_000_000L);
+    }
+
+    synchronized void onDeath(String player) {
+        alive = alive.stream().filter(p -> !p.equals(player)).toList();
+        openVotes.remove(player);
+        openVotes.values().removeIf(player::equals);
+    }
+
+    // 서버가 먼저 PLAYER_DIED를 전송한다. 실제 제출 대상이 사라진 경우에만 다시 연다.
+    synchronized boolean reopenAfterDeparture(MessageType request) {
+        if (!actedThisPhase || submittedTarget.isEmpty() || alive.contains(submittedTarget)
+                || !alive.contains(name) || BotHarness.actionType(role, phase).filter(request::equals).isEmpty()) {
+            return false;
+        }
+        if (phase == Phase.NIGHT && !myNightActions.isEmpty()) myNightActions.remove(myNightActions.size() - 1);
+        actedThisPhase = false;
+        submittedTarget = "";
+        phaseRevision++;
+        return true;
+    }
     private List<String> alive = List.of();
+    private final Set<String> roster = new LinkedHashSet<>();
     private String eventCode = "";
     private String eventDescription = "";
     private final Map<String, String> openVotes = new LinkedHashMap<>();
@@ -51,8 +78,11 @@ final class BotMemory {
         phase = Phase.WAITING;
         phaseRevision++;
         day = 0;
-        remainingSeconds = 0;
+        deadlineNanos = 0;
+        submittedTarget = "";
+        role = "";
         alive = List.of();
+        roster.clear();
         eventCode = "";
         eventDescription = "";
         disguiseRole = "";
@@ -88,6 +118,7 @@ final class BotMemory {
             phase = nextPhase;
             phaseRevision++;
             actedThisPhase = false;
+            submittedTarget = "";
             if (nextPhase == Phase.DAY_RESULT) {
                 day++;
                 openVotes.clear();
@@ -101,16 +132,17 @@ final class BotMemory {
                 openVotes.clear();
             }
         }
-        remainingSeconds = Math.max(0, seconds);
+        deadlineNanos = System.nanoTime() + Math.max(0, seconds) * 1_000_000_000L;
     }
 
     synchronized void onGameState(Phase nextPhase, List<String> alivePlayers, int seconds) {
         if (nextPhase != phase) {
             onPhaseChange(nextPhase, seconds);
         } else {
-            remainingSeconds = Math.max(0, seconds);
+            deadlineNanos = System.nanoTime() + Math.max(0, seconds) * 1_000_000_000L;
         }
         alive = List.copyOf(alivePlayers);
+        roster.addAll(alivePlayers);
     }
 
     synchronized void onEvent(String code, String description) {
@@ -145,8 +177,9 @@ final class BotMemory {
         privateHints.add("경찰 조사 결과: " + target + "님은 " + (isMafia ? "마피아입니다." : "마피아가 아닙니다."));
     }
 
-    synchronized void recordMyNightAction(MessageType type, String target) {
+    synchronized void recordSubmittedAction(MessageType type, String target) {
         if (target == null || target.isBlank()) return;
+        submittedTarget = target;
         String label = switch (type) {
             case MAFIA_ATTACK -> "공격";
             case POLICE_CHECK -> "조사";
@@ -185,8 +218,9 @@ final class BotMemory {
                 phase,
                 phaseRevision,
                 day,
-                remainingSeconds,
+                (int) ((remainingMillis() + 999) / 1000),
                 alive,
+                List.copyOf(roster),
                 eventCode,
                 eventDescription,
                 Map.copyOf(openVotes),
@@ -208,6 +242,7 @@ final class BotMemory {
             int day,
             int remainingSeconds,
             List<String> alive,
+            List<String> roster,
             String eventCode,
             String eventDescription,
             Map<String, String> openVotes,

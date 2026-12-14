@@ -25,7 +25,7 @@ public record GameConfig(
         roles.put(RoleName.POLICE, 1);
         roles.put(RoleName.DOCTOR, 1);
         roles.put(RoleName.MAFIA, 1);
-        return new GameConfig(5000, 6, 40, 5, 90, 30, roles);
+        return new GameConfig(5000, com.mafia.common.model.RoomRules.CAPACITY, 40, 5, 90, 30, roles);
     }
 
     public int totalRoles() {
