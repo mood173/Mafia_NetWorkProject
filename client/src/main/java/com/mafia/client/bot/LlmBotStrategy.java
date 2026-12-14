@@ -124,7 +124,11 @@ final class LlmBotStrategy {
         // 보호 결과는 실제 선택 또는 사칭 전략에 고정된 대상으로 한 번만 공개한다.
         if (literalHeal && (!claim || report.isEmpty() || !report.contains("의사")))
             return Choice.local(fallback,"LOCAL_UNVERIFIED_HEAL");
-        String template=literalHeal?"{REPORT}":d.message();
+        // 결과 문구가 이미 직업을 밝히므로, 본문이 직업을 다시 말하거나 문장 중간에 결과를 끼우면 결과만 보낸다.
+        String message=d.message().strip();
+        boolean awkward=claim && (body.replace(" ","").matches(".*(경찰|의사)(이야|야|인데|임|이고|이라|라서).*")
+                || !(message.startsWith("{REPORT}") || message.endsWith("{REPORT}")));
+        String template=literalHeal || awkward ? "{REPORT}" : d.message();
         String line=template.replace("{REPORT}",report);
         String target=d.target();
         if (claim) intent=s.role().equals("MAFIA")?SpeechIntent.FAKE_CLAIM:SpeechIntent.CLAIM_ROLE;
