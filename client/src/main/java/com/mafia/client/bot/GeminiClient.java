@@ -88,13 +88,21 @@ final class GeminiClient implements LlmTextGenerator {
     }
 
     @Override
-    public Optional<String> generate(String prompt, long timeoutMillis) {
+    public Optional<String> generate(String prompt, long timeoutMillis) { return request(prompt, timeoutMillis, 0); }
+
+    @Override
+    public Optional<String> generateAction(String prompt, long timeoutMillis) {
+        return request(prompt, timeoutMillis, RequestWindow.TALK_RESERVE);
+    }
+
+    private Optional<String> request(String prompt, long timeoutMillis, int reserve) {
         if (!isConfigured() || prompt == null || prompt.isBlank()) {
             return Optional.empty();
         }
         try {
-            if (!WINDOW.acquire(System.currentTimeMillis(),prompt.length())) {
-                System.out.println("[Gemini] 로컬 전환 · 호출량/입력량 한도 또는 429 대기");
+            if (!WINDOW.acquire(System.currentTimeMillis(),prompt.length(),reserve)) {
+                System.out.println(reserve > 0 ? "[Gemini] 행동은 로컬 판단 · 남은 호출은 발언에 사용"
+                        : "[Gemini] 로컬 전환 · 호출량/입력량 한도 또는 429 대기");
                 return Optional.empty();
             }
             String body = buildRequestJson(prompt);
