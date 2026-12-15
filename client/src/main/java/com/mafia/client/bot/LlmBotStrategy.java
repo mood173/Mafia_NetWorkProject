@@ -76,7 +76,7 @@ final class LlmBotStrategy {
         if (!isLlmEnabled() || budget<500) return Optional.empty();
         String prompt=ModelTurn.prompt(s,task,context,options,report);
         long start=System.nanoTime();
-        var raw=llm.generate(prompt,budget);
+        var raw=task.equals("ACTION")?llm.generateAction(prompt,budget):llm.generate(prompt,budget);
         var decision=raw.flatMap(v -> ModelTurn.parse(s,v));
         trace(s,task,(raw.isEmpty()?"EMPTY":decision.isEmpty()?"INVALID_JSON":"RESPONSE")
                 +" rows="+s.history().size()+" chars="+prompt.length()+" ms="+(System.nanoTime()-start)/1_000_000);

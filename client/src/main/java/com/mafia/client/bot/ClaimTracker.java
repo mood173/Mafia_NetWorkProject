@@ -39,6 +39,12 @@ final class ClaimTracker {
         return result;
     }
 
+    /** 이름과 뒤에 붙은 조사를 한 기호로 바꾼다. 대상만 다른 같은 문장을 찾을 때 쓴다. */
+    static String maskNames(String text, Collection<String> roster) {
+        return WORD.matcher(text).replaceAll(m -> references(m.group(), roster).isEmpty()
+                ? java.util.regex.Matcher.quoteReplacement(m.group()) : "〈P〉");
+    }
+
     static boolean mentions(String text, String name) {
         return !references(text, List.of(name)).isEmpty();
     }
@@ -64,7 +70,8 @@ final class ClaimTracker {
     private final Map<String,Integer> seen=new HashMap<>();
     private int sequence;
 
-    Report readReport(BotMemory.Snapshot s,String speaker,String text,String target,SuspicionTracker opinions,int weight) {
+    /** resultDay는 발언이 가리키는 결과의 공개일이다. 지난 밤 얘기는 그날 기록과만 비교한다. */
+    Report readReport(BotMemory.Snapshot s,String speaker,String text,String target,SuspicionTracker opinions,int weight,int resultDay) {
         sequence++;
         if (speaker.equals("???") || s.isMasquerade()) return null;
         String key=s.day()+":"+speaker;
@@ -79,13 +86,14 @@ final class ClaimTracker {
         boolean clear=t.matches(".*(마피아가?아니|마피아가?아님|비마피아|무혐의|시민으로나왔).*");
         boolean guilty=!clear && t.matches(".*(마피아야|마피아라고|마피아임|마피아로나왔|경크).*");
         if (!clear && !guilty) return null;
+        key=resultDay+":"+speaker;
         Report prior=reports.get(key);
         if (!t.contains("조사") && !t.contains("경크") && !t.contains("나왔")
                 && !clear && !"경찰".equals(role(speaker)) && (prior==null || !prior.target().equals(target))) return null;
-        var claim=new Report(s.day(),speaker,target,guilty);
+        var claim=new Report(resultDay,speaker,target,guilty);
         if (claim.equals(prior)) return claim;
         if (prior!=null && (!prior.target().equals(target) || prior.guilty()!=guilty)) {
-            conflicts.put(speaker,"오늘 조사 주장이 달라짐");
+            conflicts.put(speaker,resultDay==s.day() ? "오늘 조사 주장이 달라짐" : "전에 말한 조사 결과가 달라짐");
             opinions.adjust(speaker,22,"조사 주장 번복");
         }
         reports.put(key,claim);
@@ -97,6 +105,7 @@ final class ClaimTracker {
 
     static boolean accusation(String text) {
         if (text.matches(".*(누구|누가|어디|어느|어떻게).*(찍|의심|수상|마피아).*")
+                || text.matches(".*의심\\s*(가는|되는|하는|할)\\s*(만한\\s*)?사람.*(\\?|꼽아|말해|골라).*")
                 || text.contains("의심 안") || text.replace(" ","").matches(".*(마피아가?아니|마피아가?아님|비마피아).*")) return false;
         return text.matches(".*(수상|의심|마피아같|마피아 같|마피아지|마피아야|마피아라고|마피아로 나왔|찍을게|찍자|몰자|이상한데|범인).*");
     }
@@ -106,7 +115,7 @@ final class ClaimTracker {
         log.addLast(line);
     }
 
-    void observe(int day, String sender, String text, String target, SuspicionTracker opinions) {
+    void observe(int day, String sender, String text, String target, SuspicionTracker opinions, int resultDay) {
         if (sender.equals("???")) return;
         String role = roleClaim(text);
         if (!role.isBlank()) {
@@ -122,12 +131,12 @@ final class ClaimTracker {
             promises.put(day + ":" + sender, target);
         if (roles.containsKey(sender) && text.matches(".*(조사했|조사함).*")
                 && !text.contains("설마") && !text.contains("?") && !text.contains("그제")) {
-            String old = checks.putIfAbsent(day + ":" + sender, target);
+            String old = checks.putIfAbsent(resultDay + ":" + sender, target);
             if (old != null && !old.equals(target)) {
-                conflicts.put(sender, "같은 날 능력 대상이 " + old + "에서 " + target + "로 바뀜");
+                conflicts.put(sender, "같은 밤 능력 대상이 " + old + "에서 " + target + "로 바뀜");
                 opinions.adjust(sender, 25, "능력 대상 변경");
             }
-            remember(day + "일 " + sender + " 주장 대상 " + target);
+            remember(resultDay + "일 " + sender + " 주장 대상 " + target);
         }
     }
 
@@ -145,5 +154,9 @@ final class ClaimTracker {
     String conflict(String who) { return conflicts.getOrDefault(who, ""); }
     void report(int day, String text) { ownReports.putIfAbsent(day, text); }
     String report(int day) { return ownReports.getOrDefault(day, ""); }
+    /** 내가 마피아가 아니라고 공개한 사람. 사칭으로 지어낸 결과도 포함해 뒤의 말과 어긋나지 않게 한다. */
+    boolean vouched(String who) {
+        return ownReports.values().stream().anyMatch(r -> r.contains(who + " 조사했는데 마피아 아니"));
+    }
     String summary() { return "공개 주장 " + roles + " / 기록 " + log + " / 내 공개 내역 " + ownReports; }
 }
