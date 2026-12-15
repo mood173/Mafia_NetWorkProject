@@ -88,7 +88,7 @@ GEMINI_MODEL=gemini-flash-lite-latest
 .\gradlew.bat :client:runBots --args="127.0.0.1 5000 1 4"
 ~~~
 
-같은 JVM의 봇이 공유하는 기본 한도는 분당 12회, 사용자 데이터 180,000자입니다. JVM 옵션 -Dmafia.maxRpm=6 및 -Dmafia.maxCharsPerMinute=90000 등으로 조정합니다. 글자 수는 토큰 수와 다릅니다. 429 응답 시 호출을 잠시 멈춥니다.
+같은 JVM의 봇이 공유하는 기본 한도는 분당 12회, 사용자 데이터 180,000자입니다. 이 12회는 토론, 변론, 찬반 판단에만 씁니다. 밤 행동과 후보 투표는 자체 판단으로 정하며, 한도를 12회보다 늘렸을 때만 남는 호출로 Gemini에 묻습니다. JVM 옵션 -Dmafia.maxRpm=6 및 -Dmafia.maxCharsPerMinute=90000 등으로 조정합니다. 글자 수는 토큰 수와 다릅니다. 429 응답 시 호출을 잠시 멈춥니다.
 
 클라이언트 콘솔에서 TALK RESPONSE는 JSON 수신, TALK 전송 확인 MODEL은 모델 대사 전송 완료를 뜻합니다. MODEL_SILENT는 모델의 침묵 선택입니다. LOCAL_TIMEOUT은 시간 초과, LOCAL_NO_RESPONSE는 유효 응답 없음, LOCAL_VALIDATION은 대사 검증 실패, LOCAL_CONFLICT는 기존 판단 충돌을 뜻합니다. 요청별 기록 수, 입력 글자 수, 응답 시간과 종료 시 API가 보고한 누적 토큰 수도 출력합니다.
 

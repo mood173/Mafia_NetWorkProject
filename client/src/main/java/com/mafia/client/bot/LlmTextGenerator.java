@@ -7,4 +7,7 @@ interface LlmTextGenerator {
     boolean isConfigured();
 
     Optional<String> generate(String prompt, long timeoutMillis);
+
+    /** 투표와 밤 행동 요청. 구현이 호출 한도를 관리하면 발언 몫을 남기고 남는 호출만 쓴다. */
+    default Optional<String> generateAction(String prompt, long timeoutMillis) { return generate(prompt, timeoutMillis); }
 }

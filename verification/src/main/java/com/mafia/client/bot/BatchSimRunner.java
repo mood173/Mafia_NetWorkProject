@@ -16,7 +16,8 @@ public final class BatchSimRunner implements RoomChannel, PhaseTimer {
     private Runnable timeout;
     private long now;
     private String nominee="", winner="";
-    private int talks, trials, days, invalid;
+    private int talks, trials, days, invalid, repeats;
+    private final SaidLines said = new SaidLines();
     private final Random random;
 
     private int attempts, responses, accepted, defenseAccepted, verdictAccepted;
@@ -126,6 +127,8 @@ public final class BatchSimRunner implements RoomChannel, PhaseTimer {
                     accepted++;
                 }
             }
+            if (!best.claim() && said.has(line,players())) repeats++;
+            said.add(line,players());
             memory.recordMyChat(line);
             brains.get(speaker).delivered(memory.snapshot(),best,line);
             broadcast(game.chatMessage(speaker,line));
@@ -191,16 +194,16 @@ public final class BatchSimRunner implements RoomChannel, PhaseTimer {
         }
         int games=args.length==0?500:Integer.parseInt(args[0]);
         if(games<=0) throw new IllegalArgumentException("games must be positive");
-        int mafia=0,citizen=0,days=0,talks=0,invalid=0,trials=0;
+        int mafia=0,citizen=0,days=0,talks=0,invalid=0,trials=0,repeats=0;
         for(int i=0;i<games;i++) {
             var sim=new BatchSimRunner(8100+i);
             sim.run();
             if(sim.winner.equals("MAFIA")) mafia++;
             if(sim.winner.equals("CITIZEN")) citizen++;
-            days+=sim.days; talks+=sim.talks; invalid+=sim.invalid; trials+=sim.trials;
+            days+=sim.days; talks+=sim.talks; invalid+=sim.invalid; trials+=sim.trials; repeats+=sim.repeats;
         }
-        System.out.printf(Locale.ROOT,"games=%d mafia=%d citizen=%d unfinished=%d invalid=%d days=%.2f chats=%.2f trials=%d%n",
-                games,mafia,citizen,games-mafia-citizen,invalid,days/(double)games,talks/(double)games,trials);
+        System.out.printf(Locale.ROOT,"games=%d mafia=%d citizen=%d unfinished=%d invalid=%d days=%.2f chats=%.2f trials=%d repeats=%.1f%%%n",
+                games,mafia,citizen,games-mafia-citizen,invalid,days/(double)games,talks/(double)games,trials,100.0*repeats/Math.max(1,talks));
         if(mafia+citizen!=games || invalid!=0) throw new AssertionError("Simulation failed");
     }
 }

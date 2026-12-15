@@ -44,14 +44,31 @@ final class HealClaims {
             for (String clause:CLAUSE.split(sentence)) {
                 String target=clauseTarget(actor,clause,roster);
                 if (target.isEmpty()) continue;
-                var nth=NTH_NIGHT.matcher(clause);
-                var day=NTH_DAY.matcher(clause);
-                int night=nth.find() ? Integer.parseInt(nth.group(1)) : FIRST_NIGHT.matcher(clause).find() ? 1 : 0;
-                int dayNumber=night==0 && day.find() ? Integer.parseInt(day.group(1)) : 0;
-                result.add(new Claim(target,night,dayNumber));
+                result.add(claim(target,clause));
             }
         }
         return result;
+    }
+
+    private static Claim claim(String target,String clause) {
+        var nth=NTH_NIGHT.matcher(clause);
+        var day=NTH_DAY.matcher(clause);
+        int night=nth.find() ? Integer.parseInt(nth.group(1)) : FIRST_NIGHT.matcher(clause).find() ? 1 : 0;
+        int dayNumber=night==0 && day.find() ? Integer.parseInt(day.group(1)) : 0;
+        return new Claim(target,night,dayNumber);
+    }
+
+    /** 조사 주장이 가리키는 밤의 공개일. 밤을 밝히지 않았거나 아직 오지 않은 밤이면 오늘이다. */
+    static int resultDay(String line,int today,boolean dayFirst) {
+        int day=revealDay(claim("",line),today,dayFirst);
+        return day==0 ? today : day;
+    }
+
+    /** 지난 결과를 다시 말할 때 어느 밤인지 밝힌다. 듣는 쪽이 오늘 결과를 바꾼 것으로 오해하지 않는다. */
+    static String restate(String report,int day,boolean dayFirst) {
+        int night=day-(dayFirst?1:0);
+        String when=(night<=1 ? "첫날 밤엔 " : night+"번째 밤엔 ");
+        return report.contains("어젯밤엔 ") ? report.replace("어젯밤엔 ",when) : report.replace("나 경찰인데 ","나 경찰인데 "+when);
     }
 
     /** 발언 속 첫 보호 주장의 대상. 없으면 빈 문자열. */

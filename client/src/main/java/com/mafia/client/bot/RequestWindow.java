@@ -4,6 +4,8 @@ import java.util.ArrayDeque;
 
 /** 같은 JVM에서 실행되는 봇들이 공유하는 호출 상한 및 429 휴지기. */
 final class RequestWindow {
+    /** 토론 한 번에 쓰는 분당 호출 수. 기본 한도는 모두 발언에 쓴다. */
+    static final int TALK_RESERVE = 12;
     private record Call(long time,int chars) {}
     private final ArrayDeque<Call> sent = new ArrayDeque<>();
     private int input;
@@ -19,8 +21,12 @@ final class RequestWindow {
         return acquire(now,0);
     }
     synchronized boolean acquire(long now,int chars) {
+        return acquire(now,chars,0);
+    }
+    /** reserve만큼은 발언 몫으로 남긴다. 남는 호출이 있을 때만 다른 요청을 허용한다. */
+    synchronized boolean acquire(long now,int chars,int reserve) {
         while (!sent.isEmpty() && now-sent.peekFirst().time()>=60_000) input-=sent.removeFirst().chars();
-        if (now<resumeAt || sent.size()>=limit || input+chars>maxInput) {
+        if (now<resumeAt || sent.size()>=limit-reserve || input+chars>maxInput) {
             skipped++;
             return false;
         }
